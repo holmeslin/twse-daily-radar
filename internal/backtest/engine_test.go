@@ -260,6 +260,28 @@ func TestMissingBarIsAnError(t *testing.T) {
 	}
 }
 
+// FinMind writes no-trade days as price 0. Such a bar must not reach the
+// engine as tradable: a buy would divide by zero and a holding would be
+// marked at 0.
+func TestZeroPriceBarIsAnError(t *testing.T) {
+	bars := flat(3, "A", "10")
+	bars = set(bars, bar(1, "A", "0", "0"))
+	if _, err := NewMarket(Data{Days: days(3), Bars: bars}); err == nil {
+		t.Fatal("a non-halted bar with zero prices must be rejected")
+	}
+}
+
+// MaxHold counts sessions held at the close: entered at the open of day 1,
+// held on days 1, 2, 3, so the forced exit fills at the open of day 4.
+func TestMaxHoldExitsAfterExactlyNSessions(t *testing.T) {
+	c := DefaultConfig()
+	c.MaxHold = 3
+	res := mustRun(t, Data{Days: days(6), Bars: flat(6, "A", "10")}, scripted{buy: map[int][]string{0: {"A"}}}, c)
+	if len(res.Trades) != 1 || !res.Trades[0].ExitDate.Equal(day(4)) || res.Trades[0].Reason != ExitMaxHold {
+		t.Fatalf("trades = %+v, want one max-hold exit on day 4", res.Trades)
+	}
+}
+
 type peeker struct{}
 
 func (peeker) Entries(v *View) ([]string, error) {

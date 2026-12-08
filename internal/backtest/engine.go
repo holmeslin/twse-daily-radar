@@ -103,6 +103,11 @@ func NewMarket(d Data) (*Market, error) {
 		if err != nil {
 			return nil, err
 		}
+		// A tradable bar needs real prices. Sources write no-trade days as 0;
+		// those must arrive as Halted (or another agreed status), never as 0.
+		if !b.Halted && (!b.Open.IsPositive() || !b.Close.IsPositive() || !b.LimitUp.IsPositive() || !b.LimitDown.IsPositive()) {
+			return nil, fmt.Errorf("bar %s on %s: non-positive price on a tradable bar", b.Code, b.Date.Format(time.DateOnly))
+		}
 		if _, dup := m.bars[t][b.Code]; dup {
 			return nil, fmt.Errorf("duplicate bar %s on %s", b.Code, b.Date.Format(time.DateOnly))
 		}
@@ -263,9 +268,9 @@ type Config struct {
 	BuyRetryDays   int // a buy is dropped after this many failed opens
 
 	CommissionRate, MinCommission, TaxRate decimal.Decimal
-	// RoundFee rounds commission and tax to whole dollars. Unconfirmed: no
-	// official rule found yet (brokers' sheets say floor; one MOF example
-	// rounds half up). Must be settled before rule registration.
+	// RoundFee rounds commission and tax to whole dollars. Unverified: no
+	// official rule found yet; only unopened secondary search results so far.
+	// Must be settled before rule registration.
 	RoundFee func(decimal.Decimal) decimal.Decimal
 	// DelistFees charges commission and tax when a delisted holding is
 	// settled at its last traded price. Unconfirmed, conservative default.
