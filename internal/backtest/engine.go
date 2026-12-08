@@ -25,7 +25,7 @@ type Bar struct {
 	Date               time.Time
 	Code               string
 	Open, Close        decimal.Decimal
-	LimitUp, LimitDown decimal.Decimal
+	LimitUp, LimitDown decimal.Decimal // both zero: no limit (first days after listing)
 	Volume             int64
 	Halted             bool
 }
@@ -106,7 +106,8 @@ func NewMarket(d Data) (*Market, error) {
 		// A tradable bar needs real prices. Sources write listed-but-untraded
 		// days as 0; by owner decision (2026-12-08) the parser turns those into
 		// Halted bars, so they defer orders and count toward buy expiry.
-		if !b.Halted && (!b.Open.IsPositive() || !b.Close.IsPositive() || !b.LimitUp.IsPositive() || !b.LimitDown.IsPositive()) {
+		noLimit := b.LimitUp.IsZero() && b.LimitDown.IsZero()
+		if !b.Halted && (!b.Open.IsPositive() || !b.Close.IsPositive() || !noLimit && (!b.LimitUp.IsPositive() || !b.LimitDown.IsPositive())) {
 			return nil, fmt.Errorf("bar %s on %s: non-positive price on a tradable bar", b.Code, b.Date.Format(time.DateOnly))
 		}
 		if _, dup := m.bars[t][b.Code]; dup {

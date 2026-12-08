@@ -1,0 +1,143 @@
+package bars
+
+import (
+	"testing"
+	"time"
+
+	"github.com/holmeslin/twse-daily-radar/internal/backtest"
+	"github.com/shopspring/decimal"
+)
+
+// 測試資料一律手寫，數值為虛構，不含任何 FinMind 原始回應。
+
+func d(s string) time.Time       { t, _ := time.Parse(time.DateOnly, s); return t }
+func n(s string) decimal.Decimal { return decimal.RequireFromString(s) }
+
+// p 建一列價格：開、高、低、收、漲跌價差。
+func p(date, open, high, low, close, spread string) Price {
+	return Price{Date: d(date), Code: "9999", Open: n(open), High: n(high), Low: n(low), Close: n(close), Spread: n(spread), Volume: 1000}
+}
+
+var listed = d("2020-01-01")
+
+func build(t *testing.T, ps []Price, pub map[string]Limit) ([]backtest.Bar, []Issue) {
+	t.Helper()
+	// 前面放 5 個交易日用掉上市首五日無漲跌幅的窗口，讓測試聚焦在後面的列。
+	warm := []Price{
+		p("2020-01-02", "100", "100", "100", "100", "0"),
+		p("2020-01-03", "100", "100", "100", "100", "0"),
+		p("2020-01-06", "100", "100", "100", "100", "0"),
+		p("2020-01-07", "100", "100", "100", "100", "0"),
+		p("2020-01-08", "100", "100", "100", "100", "0"),
+	}
+	bs, is := Build(append(warm, ps...), pub, listed)
+	return bs[len(warm):], is
+}
+
+func TestBaseIsPreviousClose(t *testing.T) {
+	bs, is := build(t, []Price{p("2020-01-09", "101", "104", "99", "103", "3")}, nil)
+	if !bs[0].LimitUp.Equal(n("110")) || !bs[0].LimitDown.Equal(n("90")) {
+		t.Fatalf("limits %s/%s, want 110/90", bs[0].LimitUp, bs[0].LimitDown)
+	}
+	if len(is) != 0 {
+		t.Fatalf("issues %v", is)
+	}
+}
+
+func TestZeroPriceRowIsHaltedAndBaseCarriesOver(t *testing.T) {
+	bs, is := build(t, []Price{
+		p("2020-01-09", "0", "0", "0", "0", "0"),
+		p("2020-01-10", "102", "102", "102", "102", "2"),
+	}, nil)
+	if !bs[0].Halted {
+		t.Fatal("zero-price row not halted")
+	}
+	if bs[1].Halted || !bs[1].LimitUp.Equal(n("110")) {
+		t.Fatalf("resume day: halted=%v up=%s, want tradable with base 100", bs[1].Halted, bs[1].LimitUp)
+	}
+	if len(is) != 0 {
+		t.Fatalf("issues %v", is)
+	}
+}
+
+// 有成交但沒有開盤價：無法以開盤價成交，當作停牌；收盤價仍是隔日的基準。
+func TestMissingOpenIsHaltedButCloseIsBase(t *testing.T) {
+	bs, _ := build(t, []Price{
+		p("2020-01-09", "0", "105", "98", "105", "5"),
+		p("2020-01-10", "106", "106", "106", "106", "1"),
+	}, nil)
+	if !bs[0].Halted || !bs[0].Close.Equal(n("105")) {
+		t.Fatalf("halted=%v close=%s", bs[0].Halted, bs[0].Close)
+	}
+	if !bs[1].LimitUp.Equal(n("115.5")) {
+		t.Fatalf("up %s, want 115.5 from base 105", bs[1].LimitUp)
+	}
+}
+
+// 除權息日 FinMind 的 spread 是 0，基準要用公告值。
+func TestPublishedLimitsWinAndSkipSpreadCheck(t *testing.T) {
+	bs, is := build(t, []Price{p("2020-01-09", "96", "96", "95", "95", "0")},
+		map[string]Limit{"2020-01-09": {Up: n("105.5"), Down: n("86.5")}})
+	if !bs[0].LimitUp.Equal(n("105.5")) || !bs[0].LimitDown.Equal(n("86.5")) {
+		t.Fatalf("limits %s/%s, want published", bs[0].LimitUp, bs[0].LimitDown)
+	}
+	if len(is) != 0 {
+		t.Fatalf("issues %v", is)
+	}
+}
+
+// 收盤減價差不等於前一日收盤：可能是缺列，或除權息日不在公告表裡。
+func TestSpreadMismatchIsReported(t *testing.T) {
+	_, is := build(t, []Price{p("2020-01-09", "96", "96", "95", "95", "0")}, nil)
+	if len(is) != 1 || is[0].Kind != KindSpread || !is[0].Date.Equal(d("2020-01-09")) {
+		t.Fatalf("issues %v, want one %s on 2020-01-09", is, KindSpread)
+	}
+}
+
+func TestPriceOutsideLimitsIsReported(t *testing.T) {
+	_, is := build(t, []Price{p("2020-01-09", "100", "111", "100", "100", "0")}, nil)
+	if len(is) != 1 || is[0].Kind != KindOutside {
+		t.Fatalf("issues %v, want one %s", is, KindOutside)
+	}
+}
+
+// 上市前（興櫃）的列丟掉；上市首五個交易日沒有漲跌幅限制，以 0 表示。
+func TestListingWindow(t *testing.T) {
+	ps := []Price{p("2019-12-31", "50", "50", "50", "50", "0")}
+	for _, s := range []string{"2020-01-02", "2020-01-03", "2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"} {
+		ps = append(ps, p(s, "80", "80", "80", "80", "0"))
+	}
+	bs, is := Build(ps, nil, listed)
+	if len(bs) != 6 || !bs[0].Date.Equal(d("2020-01-02")) {
+		t.Fatalf("got %d bars from %v, want 6 from listing day", len(bs), bs[0].Date)
+	}
+	for _, b := range bs[:5] {
+		if !b.LimitUp.IsZero() || !b.LimitDown.IsZero() {
+			t.Fatalf("%v: limits %s/%s, want none", b.Date, b.LimitUp, b.LimitDown)
+		}
+	}
+	if !bs[5].LimitUp.Equal(n("88")) {
+		t.Fatalf("day 6 up %s, want 88", bs[5].LimitUp)
+	}
+	if len(is) != 0 {
+		t.Fatalf("issues %v", is)
+	}
+}
+
+func TestParseFinMind(t *testing.T) {
+	body := []byte(`{"msg":"success","status":200,"data":[
+		{"date":"2020-01-02","stock_id":"9999","Trading_Volume":1000,"Trading_money":71100,"open":71.5,"max":71.6,"min":70.8,"close":71.1,"spread":0.1,"Trading_turnover":3},
+		{"date":"2020-01-03","stock_id":"9999","Trading_Volume":0,"Trading_money":0,"open":0.0,"max":0.0,"min":0.0,"close":0.0,"spread":0.0,"Trading_turnover":0}]}`)
+	ps, err := ParseFinMind(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Price{Date: d("2020-01-02"), Code: "9999", Open: n("71.5"), High: n("71.6"), Low: n("70.8"), Close: n("71.1"), Spread: n("0.1"), Volume: 1000}
+	if len(ps) != 2 || ps[0].Date != want.Date || ps[0].Code != want.Code || !ps[0].Close.Equal(want.Close) ||
+		!ps[0].High.Equal(want.High) || !ps[0].Low.Equal(want.Low) || !ps[0].Spread.Equal(want.Spread) || ps[0].Volume != 1000 {
+		t.Fatalf("got %+v", ps)
+	}
+	if ps[0].Close.String() != "71.1" {
+		t.Fatalf("close %s: float rounding leaked into the decimal", ps[0].Close)
+	}
+}
