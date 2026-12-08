@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/holmeslin/twse-daily-radar/internal/backtest"
+	"github.com/holmeslin/twse-daily-radar/internal/listing"
 	"github.com/shopspring/decimal"
 )
 
@@ -18,7 +19,7 @@ func p(date, open, high, low, close, spread string) Price {
 	return Price{Date: d(date), Code: "9999", Open: n(open), High: n(high), Low: n(low), Close: n(close), Spread: n(spread), Volume: 1000}
 }
 
-var listed = d("2020-01-01")
+var listed = listing.Period{Code: "9999", From: d("2020-01-01")}
 
 func build(t *testing.T, ps []Price, pub map[string]Limit) ([]backtest.Bar, []Issue) {
 	t.Helper()
@@ -139,5 +140,29 @@ func TestParseFinMind(t *testing.T) {
 	}
 	if ps[0].Close.String() != "71.1" {
 		t.Fatalf("close %s: float rounding leaked into the decimal", ps[0].Close)
+	}
+}
+
+// 櫃轉市：上市首日就有漲跌停，基準是上櫃最後一天的收盤；上市前的列仍然丟掉。
+func TestTransferKeepsBaseAndHasNoIPOWindow(t *testing.T) {
+	ps := []Price{
+		p("2019-12-31", "50", "50", "50", "50", "0"),
+		p("2020-01-02", "52", "52", "52", "52", "2"),
+	}
+	bs, is := Build(ps, nil, listing.Period{Code: "9999", From: d("2020-01-01"), Transfer: true})
+	if len(bs) != 1 || !bs[0].LimitUp.Equal(n("55")) || !bs[0].LimitDown.Equal(n("45")) {
+		t.Fatalf("bars %+v, want one bar with limits 55/45 from base 50", bs)
+	}
+	if len(is) != 0 {
+		t.Fatalf("issues %v", is)
+	}
+}
+
+// 下市日（不含）之後的列丟掉，例如下市後轉到興櫃交易。
+func TestRowsFromDelistingAreDropped(t *testing.T) {
+	ps := []Price{p("2020-01-02", "50", "50", "50", "50", "0"), p("2020-01-03", "30", "30", "30", "30", "0")}
+	bs, _ := Build(ps, nil, listing.Period{Code: "9999", From: d("2020-01-01"), To: d("2020-01-03")})
+	if len(bs) != 1 || !bs[0].Date.Equal(d("2020-01-02")) {
+		t.Fatalf("got %d bars, want only 2020-01-02", len(bs))
 	}
 }
