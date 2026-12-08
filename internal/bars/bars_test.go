@@ -1,6 +1,7 @@
 package bars
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -31,7 +32,7 @@ func build(t *testing.T, ps []Price, pub map[string]Limit) ([]backtest.Bar, []Is
 		p("2020-01-07", "100", "100", "100", "100", "0"),
 		p("2020-01-08", "100", "100", "100", "100", "0"),
 	}
-	bs, is := Build(append(warm, ps...), pub, listed)
+	bs, is := Build(calOf(append(warm, ps...)), append(warm, ps...), pub, listed)
 	return bs[len(warm):], is
 }
 
@@ -108,7 +109,7 @@ func TestListingWindow(t *testing.T) {
 	for _, s := range []string{"2020-01-02", "2020-01-03", "2020-01-06", "2020-01-07", "2020-01-08", "2020-01-09"} {
 		ps = append(ps, p(s, "80", "80", "80", "80", "0"))
 	}
-	bs, is := Build(ps, nil, listed)
+	bs, is := Build(calOf(ps), ps, nil, listed)
 	if len(bs) != 6 || !bs[0].Date.Equal(d("2020-01-02")) {
 		t.Fatalf("got %d bars from %v, want 6 from listing day", len(bs), bs[0].Date)
 	}
@@ -149,7 +150,7 @@ func TestTransferKeepsBaseAndHasNoIPOWindow(t *testing.T) {
 		p("2019-12-31", "50", "50", "50", "50", "0"),
 		p("2020-01-02", "52", "52", "52", "52", "2"),
 	}
-	bs, is := Build(ps, nil, listing.Period{Code: "9999", From: d("2020-01-01"), Transfer: true})
+	bs, is := Build(calOf(ps), ps, nil, listing.Period{Code: "9999", From: d("2020-01-01"), Transfer: true})
 	if len(bs) != 1 || !bs[0].LimitUp.Equal(n("55")) || !bs[0].LimitDown.Equal(n("45")) {
 		t.Fatalf("bars %+v, want one bar with limits 55/45 from base 50", bs)
 	}
@@ -161,8 +162,37 @@ func TestTransferKeepsBaseAndHasNoIPOWindow(t *testing.T) {
 // 下市日（不含）之後的列丟掉，例如下市後轉到興櫃交易。
 func TestRowsFromDelistingAreDropped(t *testing.T) {
 	ps := []Price{p("2020-01-02", "50", "50", "50", "50", "0"), p("2020-01-03", "30", "30", "30", "30", "0")}
-	bs, _ := Build(ps, nil, listing.Period{Code: "9999", From: d("2020-01-01"), To: d("2020-01-03")})
+	bs, _ := Build(calOf(ps), ps, nil, listing.Period{Code: "9999", From: d("2020-01-01"), To: d("2020-01-03")})
 	if len(bs) != 1 || !bs[0].Date.Equal(d("2020-01-02")) {
 		t.Fatalf("got %d bars, want only 2020-01-02", len(bs))
+	}
+}
+
+// calOf 以各列的日期當交易日曆。
+func calOf(ps []Price) []time.Time {
+	var cal []time.Time
+	for _, x := range ps {
+		cal = append(cal, x.Date)
+	}
+	return cal
+}
+
+// 交易日曆上、上市期間內卻沒有任何一列的日子：補一筆停牌 bar 並回報。上市前與下市後不算缺列。
+func TestGapIsFilledAsHalted(t *testing.T) {
+	cal := []time.Time{d("2020-01-02"), d("2020-01-03"), d("2020-01-06"), d("2020-01-07"), d("2020-01-08")}
+	ps := []Price{p("2020-01-02", "1", "1", "1", "1", "0"), p("2020-01-07", "1", "1", "1", "1", "0")}
+	bs, is := Build(cal, ps, nil, listing.Period{Code: "9999", From: d("2020-01-02"), To: d("2020-01-08")})
+	var halted []time.Time
+	for _, b := range bs {
+		if b.Halted {
+			halted = append(halted, b.Date)
+		}
+	}
+	want := []time.Time{d("2020-01-03"), d("2020-01-06")}
+	if len(bs) != 4 || !reflect.DeepEqual(halted, want) || bs[1].Code != "9999" {
+		t.Fatalf("bars %+v, want 4 with halted %v", bs, want)
+	}
+	if len(is) != 2 || is[0].Kind != KindGap || !is[1].Date.Equal(d("2020-01-06")) {
+		t.Fatalf("issues %v, want two %s", is, KindGap)
 	}
 }

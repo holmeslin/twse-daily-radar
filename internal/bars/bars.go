@@ -30,8 +30,9 @@ type Limit struct{ Up, Down decimal.Decimal }
 
 // Issue kinds.
 const (
-	KindSpread  = "spread"  // close − spread differs from the previous close: a missing row, or an ex day absent from the published table
+	KindSpread  = "spread"  // close − spread differs from the previous close: an ex day absent from the published table, or a source error
 	KindOutside = "outside" // the day's high or low lies outside the computed limits
+	KindGap     = "gap"     // a trading day inside the listed period with no row
 )
 
 // Issue is a row that disagrees with the rows around it.
@@ -73,31 +74,42 @@ func ParseFinMind(body []byte) ([]Price, error) {
 // noLimitDays is the listing window without price limits (營業細則 §63).
 const noLimitDays = 5
 
-// Build converts one stock's rows, sorted by date, into bars for its listed
-// period p. Rows outside it (emerging-market or TPEx trading, or trading
-// after delisting) are dropped.
+// Build converts one stock's rows, sorted by date, into one bar per trading
+// day of cal inside its listed period p. Rows outside p (emerging-market or
+// TPEx trading, or trading after delisting) are dropped.
 //
 //   - A row without an open or a close is halted: no fill is possible at the
 //     open. A close it does have still becomes the next day's base.
+//   - A trading day with no row at all is filled as halted and reported
+//     (owner decision 2026-12-08): the source omits suspended days.
 //   - The limit base is the last positive close; published limits win.
-//   - The first noLimitDays rows of an IPO carry zero limits: no limit. A
-//     transfer from TPEx (櫃轉市) has none; its base is the last TPEx close.
-//     shortcut: counts rows, so a missing row shifts the window; the spread
-//     check reports such gaps.
-func Build(ps []Price, pub map[string]Limit, p listing.Period) ([]backtest.Bar, []Issue) {
+//   - The first noLimitDays trading days of an IPO carry zero limits: no
+//     limit. A transfer from TPEx (櫃轉市) has none; its base is the last
+//     TPEx close.
+func Build(cal []time.Time, ps []Price, pub map[string]Limit, p listing.Period) ([]backtest.Bar, []Issue) {
 	var (
 		bars   []backtest.Bar
 		issues []Issue
 		base   decimal.Decimal
 	)
+	rows := make(map[time.Time]Price, len(ps))
 	for _, x := range ps {
-		if !p.To.IsZero() && !x.Date.Before(p.To) {
-			break
-		}
 		if x.Date.Before(p.From) {
 			if p.Transfer && x.Close.IsPositive() {
 				base = x.Close
 			}
+			continue
+		}
+		rows[x.Date] = x
+	}
+	for _, day := range cal {
+		if _, in := listing.On([]listing.Period{p}, day); !in {
+			continue
+		}
+		x, ok := rows[day]
+		if !ok {
+			bars = append(bars, backtest.Bar{Date: day, Code: p.Code, Halted: true})
+			issues = append(issues, Issue{day, p.Code, KindGap, "no row: filled as halted"})
 			continue
 		}
 		b := backtest.Bar{Date: x.Date, Code: x.Code, Open: x.Open, Close: x.Close, Volume: x.Volume,
