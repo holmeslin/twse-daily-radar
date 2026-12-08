@@ -16,6 +16,7 @@
 | `twse_mi_margn` | 集中市場融資融券餘額 | `https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN` | **無**（見下方注意事項） |
 | `twse_punish` | 集中市場公布處置股票 | `https://openapi.twse.com.tw/v1/announcement/punish` | `Date`、`DispositionPeriod` |
 | `twse_delisted` | 終止上市公司 | `https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml` | `DelistingDate` |
+| `twse_newlisting` | 最近上市公司（2011 年起每筆都有上市買賣日期，含已下市、櫃轉市、創新板） | `https://openapi.twse.com.tw/v1/company/newlisting` | `ApprovedListingDate`（民國 YYYMMDD；`ListingDate` 是空的） |
 | `twse_exdiv_notice` | 上市股票除權除息預告表 | `https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL` | `Date` |
 | `twse_halt` | 集中市場暫停交易證券 | `https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU` | `TradingHaltDate`、`TradingResumptionDate` |
 | `twse_revenue_listed` | 上市公司每月營業收入彙總表 | `https://openapi.twse.com.tw/v1/opendata/t187ap05_L` | `資料年月`、`出表日期` |

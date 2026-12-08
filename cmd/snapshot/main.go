@@ -26,6 +26,7 @@ var sources = []struct{ name, url string }{
 	{"twse_mi_margn", "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"},
 	{"twse_punish", "https://openapi.twse.com.tw/v1/announcement/punish"},
 	{"twse_delisted", "https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml"},
+	{"twse_newlisting", "https://openapi.twse.com.tw/v1/company/newlisting"},
 	{"twse_exdiv_notice", "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"},
 	{"twse_halt", "https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU"},
 	{"twse_revenue_listed", "https://openapi.twse.com.tw/v1/opendata/t187ap05_L"},
