@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"time"
@@ -74,20 +75,63 @@ func Put(root, manifest, source, url string, body []byte, now time.Time) (Entry,
 		return e, false, err
 	}
 
+	return e, true, Record(manifest, e)
+}
+
+// Record appends one manifest line for e.
+func Record(manifest string, e Entry) error {
 	line, err := json.Marshal(e)
 	if err != nil {
-		return e, false, err
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(manifest), 0o755); err != nil {
-		return e, false, err
+		return err
 	}
 	f, err := os.OpenFile(manifest, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
-		return e, false, err
+		return err
 	}
 	if _, err := f.Write(append(line, '\n')); err != nil {
 		f.Close()
-		return e, false, err
+		return err
 	}
-	return e, true, f.Close()
+	return f.Close()
+}
+
+// Seen maps each URL recorded in manifest to its latest sha256. A missing
+// manifest means nothing has been stored yet.
+func Seen(manifest string) (map[string]string, error) {
+	seen := map[string]string{}
+	b, err := os.ReadFile(manifest)
+	if errors.Is(err, os.ErrNotExist) {
+		return seen, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i, line := range bytes.Split(b, []byte("\n")) {
+		if len(bytes.TrimSpace(line)) == 0 {
+			continue
+		}
+		var e Entry
+		if err := json.Unmarshal(line, &e); err != nil {
+			return nil, fmt.Errorf("%s line %d: %w", manifest, i+1, err)
+		}
+		seen[e.URL] = e.SHA256
+	}
+	return seen, nil
+}
+
+// Read returns the raw body stored under root/source/<sha256>.json.gz.
+func Read(root, source, sha string) ([]byte, error) {
+	f, err := os.Open(filepath.Join(root, source, sha+".json.gz"))
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	r, err := gzip.NewReader(f)
+	if err != nil {
+		return nil, err
+	}
+	return io.ReadAll(r)
 }

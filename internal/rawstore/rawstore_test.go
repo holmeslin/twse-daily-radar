@@ -59,3 +59,41 @@ func TestValidateRejectsBlockPages(t *testing.T) {
 		t.Errorf("Validate array: n=%d err=%v", n, err)
 	}
 }
+
+func TestSeenListsStoredURLs(t *testing.T) {
+	dir := t.TempDir()
+	root, manifest := filepath.Join(dir, "raw"), filepath.Join(dir, "manifest.jsonl")
+	if seen, err := Seen(manifest); err != nil || len(seen) != 0 {
+		t.Fatalf("missing manifest: seen=%v err=%v", seen, err)
+	}
+	now := time.Now()
+	Put(root, manifest, "s", "u1", []byte(`[1]`), now)
+	Put(root, manifest, "s", "u2", []byte(`[2]`), now)
+	seen, err := Seen(manifest)
+	if err != nil || seen["u1"] != Hash([]byte(`[1]`)) || seen["u2"] == "" || len(seen) != 2 {
+		t.Fatalf("seen = %v, err = %v", seen, err)
+	}
+	body, err := Read(root, "s", seen["u1"])
+	if err != nil || string(body) != `[1]` {
+		t.Fatalf("Read = %q, %v", body, err)
+	}
+}
+
+// Two URLs can return the same body (e.g. two empty days). The manifest
+// must still map both URLs, or a rerun would fetch the second one again.
+func TestRecordMapsAnotherURLToAStoredBody(t *testing.T) {
+	dir := t.TempDir()
+	root, manifest := filepath.Join(dir, "raw"), filepath.Join(dir, "manifest.jsonl")
+	e, _, _ := Put(root, manifest, "s", "u1", []byte(`[]`), time.Now())
+	_, isNew, _ := Put(root, manifest, "s", "u2", []byte(`[]`), time.Now())
+	if isNew {
+		t.Fatal("same body should not be stored twice")
+	}
+	e.URL = "u2"
+	if err := Record(manifest, e); err != nil {
+		t.Fatal(err)
+	}
+	if seen, _ := Seen(manifest); seen["u2"] != e.SHA256 {
+		t.Fatalf("seen = %v, want u2 mapped", seen)
+	}
+}
