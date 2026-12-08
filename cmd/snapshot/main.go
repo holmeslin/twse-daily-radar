@@ -26,17 +26,23 @@ var sources = []struct{ name, url string }{
 	{"twse_mi_margn", "https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN"},
 	{"twse_punish", "https://openapi.twse.com.tw/v1/announcement/punish"},
 	{"twse_delisted", "https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml"},
+	{"twse_newlisting", "https://openapi.twse.com.tw/v1/company/newlisting"},
 	{"twse_exdiv_notice", "https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL"},
 	{"twse_halt", "https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU"},
 	{"twse_revenue_listed", "https://openapi.twse.com.tw/v1/opendata/t187ap05_L"},
 	{"twse_tai50i", "https://openapi.twse.com.tw/v1/indicesReport/TAI50I"},
 	{"twse_price_limits", "https://openapi.twse.com.tw/v1/exchangeReport/TWT84U"},
+	{"twse_companies", "https://openapi.twse.com.tw/v1/opendata/t187ap03_L"},
+	{"twse_altered_trading", "https://openapi.twse.com.tw/v1/exchangeReport/TWT85U"},
 	{"tpex_daily_close", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"},
 	{"tpex_margin", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"},
 	{"tpex_exright", "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"},
 	{"tpex_disposal", "https://www.tpex.org.tw/openapi/v1/tpex_disposal_information"},
 	{"tpex_3insti", "https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading"},
 	{"tpex_revenue_otc", "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O"},
+	{"tpex_companies", "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"},
+	{"tpex_emerging_companies", "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R"},
+	{"tpex_cmode", "https://www.tpex.org.tw/openapi/v1/tpex_cmode"},
 }
 
 // Community reports put the TWSE limit near 3 requests per 5 s; stay well under.

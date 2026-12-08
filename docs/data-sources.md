@@ -16,17 +16,23 @@
 | `twse_mi_margn` | 集中市場融資融券餘額 | `https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN` | **無**（見下方注意事項） |
 | `twse_punish` | 集中市場公布處置股票 | `https://openapi.twse.com.tw/v1/announcement/punish` | `Date`、`DispositionPeriod` |
 | `twse_delisted` | 終止上市公司 | `https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml` | `DelistingDate` |
+| `twse_newlisting` | 最近上市公司（2011 年起每筆都有上市買賣日期，含已下市、櫃轉市、創新板） | `https://openapi.twse.com.tw/v1/company/newlisting` | `ApprovedListingDate`（民國 YYYMMDD；`ListingDate` 是空的） |
 | `twse_exdiv_notice` | 上市股票除權除息預告表 | `https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL` | `Date` |
 | `twse_halt` | 集中市場暫停交易證券 | `https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU` | `TradingHaltDate`、`TradingResumptionDate` |
 | `twse_revenue_listed` | 上市公司每月營業收入彙總表 | `https://openapi.twse.com.tw/v1/opendata/t187ap05_L` | `資料年月`、`出表日期` |
 | `twse_tai50i` | 臺灣 50 指數歷史資料 | `https://openapi.twse.com.tw/v1/indicesReport/TAI50I` | `Date` |
 | `twse_price_limits` | 上市個股股價升降幅度 | `https://openapi.twse.com.tw/v1/exchangeReport/TWT84U` | **無**；`LastTradingDay` 是前一個成交日 |
+| `twse_companies` | 上市公司基本資料 | `https://openapi.twse.com.tw/v1/opendata/t187ap03_L` | `出表日期`；`上市日期`（西元 YYYYMMDD） |
+| `twse_altered_trading` | 集中市場證券變更交易 | `https://openapi.twse.com.tw/v1/exchangeReport/TWT85U` | **無** |
 | `tpex_daily_close` | 上櫃股票行情 | `https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes` | `Date` |
 | `tpex_margin` | 上櫃股票融資融券餘額 | `https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance` | `Date` |
 | `tpex_exright` | 上櫃股票除權除息計算結果表 | `https://www.tpex.org.tw/openapi/v1/tpex_exright_daily` | `Date` |
 | `tpex_disposal` | 上櫃處置有價證券資訊 | `https://www.tpex.org.tw/openapi/v1/tpex_disposal_information` | `Date`、`DispositionPeriod` |
 | `tpex_3insti` | 上櫃股票三大法人買賣明細資訊 | `https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading` | `Date` |
 | `tpex_revenue_otc` | 上櫃公司每月營業收入彙總表 | `https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O` | `資料年月`、`出表日期` |
+| `tpex_companies` | 上櫃股票基本資料 | `https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O` | `Date`；`DateOfListing` |
+| `tpex_emerging_companies` | 興櫃公司基本資料 | `https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R` | `Date`；`DateOfListing` |
+| `tpex_cmode` | 上櫃股票變更交易、分盤交易、管理股票與停止交易資訊 | `https://www.tpex.org.tw/openapi/v1/tpex_cmode` | `Date` |
 
 ## 注意事項
 
