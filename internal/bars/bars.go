@@ -11,6 +11,7 @@ import (
 
 	"github.com/holmeslin/twse-daily-radar/internal/backtest"
 	"github.com/holmeslin/twse-daily-radar/internal/limits"
+	"github.com/holmeslin/twse-daily-radar/internal/listing"
 	"github.com/shopspring/decimal"
 )
 
@@ -72,23 +73,31 @@ func ParseFinMind(body []byte) ([]Price, error) {
 // noLimitDays is the listing window without price limits (營業細則 §63).
 const noLimitDays = 5
 
-// Build converts one stock's rows, sorted by date, into bars from its listing
-// date on. Earlier rows (emerging-market trading) are dropped.
+// Build converts one stock's rows, sorted by date, into bars for its listed
+// period p. Rows outside it (emerging-market or TPEx trading, or trading
+// after delisting) are dropped.
 //
 //   - A row without an open or a close is halted: no fill is possible at the
 //     open. A close it does have still becomes the next day's base.
 //   - The limit base is the last positive close; published limits win.
-//   - The first noLimitDays rows from listing carry zero limits: no limit.
+//   - The first noLimitDays rows of an IPO carry zero limits: no limit. A
+//     transfer from TPEx (櫃轉市) has none; its base is the last TPEx close.
 //     shortcut: counts rows, so a missing row shifts the window; the spread
 //     check reports such gaps.
-func Build(ps []Price, pub map[string]Limit, listed time.Time) ([]backtest.Bar, []Issue) {
+func Build(ps []Price, pub map[string]Limit, p listing.Period) ([]backtest.Bar, []Issue) {
 	var (
 		bars   []backtest.Bar
 		issues []Issue
 		base   decimal.Decimal
 	)
 	for _, x := range ps {
-		if x.Date.Before(listed) {
+		if !p.To.IsZero() && !x.Date.Before(p.To) {
+			break
+		}
+		if x.Date.Before(p.From) {
+			if p.Transfer && x.Close.IsPositive() {
+				base = x.Close
+			}
 			continue
 		}
 		b := backtest.Bar{Date: x.Date, Code: x.Code, Open: x.Open, Close: x.Close, Volume: x.Volume,
@@ -97,7 +106,7 @@ func Build(ps []Price, pub map[string]Limit, listed time.Time) ([]backtest.Bar, 
 		switch {
 		case published:
 			b.LimitUp, b.LimitDown = lim.Up, lim.Down
-		case len(bars) >= noLimitDays && base.IsPositive():
+		case (p.Transfer || len(bars) >= noLimitDays) && base.IsPositive():
 			b.LimitUp, b.LimitDown = limits.Compute(x.Date, base, base)
 		}
 		if x.Close.IsPositive() {
