@@ -3,7 +3,8 @@
 // With -per-date it fetches the trading calendar for the range, then one
 // full-market request per trading day (Backer plan or above). Without it, it
 // sends one request for the whole range (per stock with -data-id, or for
-// list-type datasets). URLs already in the manifest are skipped, so an
+// list-type datasets); with -ids-file, one range request per stock id (the
+// free plan allows that). URLs already in the manifest are skipped, so an
 // interrupted run can simply be restarted. It stops at the first failure:
 // FinMind bans an IP after repeated 4xx replies.
 //
@@ -13,12 +14,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/holmeslin/twse-daily-radar/internal/finmind"
@@ -28,6 +31,7 @@ import (
 func main() {
 	dataset := flag.String("dataset", "", "FinMind dataset, e.g. TaiwanStockPrice")
 	dataID := flag.String("data-id", "", "optional stock id")
+	idsFile := flag.String("ids-file", "", "file of stock ids, one per line: one range request per id (free plan)")
 	start := flag.String("start", "", "start date YYYY-MM-DD")
 	end := flag.String("end", "", "end date YYYY-MM-DD")
 	perDate := flag.Bool("per-date", false, "one full-market request per trading day")
@@ -35,8 +39,8 @@ func main() {
 	manifest := flag.String("manifest", "data/manifest-finmind.jsonl", "public hash manifest (separate from the daily one, so backfill PRs never conflict with bot commits)")
 	spacing := flag.Duration("spacing", 2500*time.Millisecond, "pause between requests (Backer: 1,600/hour)")
 	flag.Parse()
-	if *dataset == "" || *start == "" {
-		log.Fatal("-dataset and -start are required")
+	if *dataset == "" {
+		log.Fatal("-dataset is required")
 	}
 
 	f := fetcher{token: os.Getenv("FINMIND_TOKEN"), raw: *raw, manifest: *manifest, spacing: *spacing,
@@ -47,6 +51,22 @@ func main() {
 	}
 	f.seen = seen
 
+	if *idsFile != "" {
+		b, err := os.ReadFile(*idsFile)
+		if err != nil {
+			log.Fatal(err)
+		}
+		ids := strings.Fields(string(b))
+		for i, id := range ids {
+			if _, err := f.get(*dataset, finmind.URL(*dataset, id, *start, *end)); err != nil {
+				log.Fatal(err)
+			}
+			if (i+1)%100 == 0 {
+				log.Printf("progress %s %d/%d", *dataset, i+1, len(ids))
+			}
+		}
+		return
+	}
 	if !*perDate {
 		if _, err := f.get(*dataset, finmind.URL(*dataset, *dataID, *start, *end)); err != nil {
 			log.Fatal(err)
@@ -81,9 +101,24 @@ type fetcher struct {
 	last                 time.Time
 }
 
-// get returns the body for url: from the raw store if already fetched,
-// otherwise fetched, validated and stored.
+// rateLimitWait is how long to back off after FinMind's hourly quota reply.
+const rateLimitWait = 65 * time.Minute
+
+// get is fetch with one retry after a rate-limit reply: the quota is hourly,
+// so waiting it out is safe; a second failure stops the run.
 func (f *fetcher) get(dataset, url string) ([]byte, error) {
+	body, err := f.fetch(dataset, url)
+	if errors.Is(err, finmind.ErrRateLimit) {
+		log.Printf("rate limited; waiting %v before one retry", rateLimitWait)
+		time.Sleep(rateLimitWait)
+		body, err = f.fetch(dataset, url)
+	}
+	return body, err
+}
+
+// fetch returns the body for url: from the raw store if already fetched,
+// otherwise fetched, validated and stored.
+func (f *fetcher) fetch(dataset, url string) ([]byte, error) {
 	source := "finmind/" + dataset
 	if sha, ok := f.seen[url]; ok {
 		log.Printf("skip %s", url)
