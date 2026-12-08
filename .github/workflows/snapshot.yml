@@ -1,0 +1,81 @@
+name: snapshot
+
+on:
+  # Five staggered slots, off the top of the hour (Taipei 21:47, 23:17, 01:17,
+  # 03:47, 05:47). The store is content-addressed, so a repeat is a no-op.
+  schedule:
+    - cron: "47 13 * * *"
+    - cron: "17 15 * * *"
+    - cron: "17 17 * * *"
+    - cron: "47 19 * * *"
+    - cron: "47 21 * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Probe only: fetch and validate, store nothing"
+        type: boolean
+        default: true
+
+concurrency:
+  group: snapshot
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check out private raw store
+        if: env.DRY_RUN != 'true'
+        uses: actions/checkout@v7
+        with:
+          repository: ${{ github.repository_owner }}/twse-daily-radar-raw
+          ssh-key: ${{ secrets.RAW_DEPLOY_KEY }}
+          path: raw
+
+      - name: Fetch
+        id: fetch
+        continue-on-error: true
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            go run ./cmd/snapshot -dry-run
+          else
+            go run ./cmd/snapshot -raw raw/openapi -manifest data/manifest.jsonl
+          fi
+
+      # Commit whatever succeeded even if some sources failed. Raw bodies go
+      # to the private repo only; the public repo gets the hash manifest.
+      - name: Commit raw bodies (private)
+        if: env.DRY_RUN != 'true'
+        working-directory: raw
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git diff --cached --quiet && exit 0
+          git commit -q -m "snapshot $(date -u +%FT%TZ)"
+          git pull -q --rebase && git push -q
+
+      - name: Commit manifest (public)
+        if: env.DRY_RUN != 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/manifest.jsonl
+          git diff --cached --quiet && exit 0
+          git commit -q -m "data: snapshot manifest $(date -u +%FT%TZ)"
+          git pull -q --rebase && git push -q
+
+      - name: Fail the run if any source failed
+        if: steps.fetch.outcome == 'failure'
+        run: exit 1

@@ -1,0 +1,45 @@
+# 資料來源
+
+每日快照只走官方核准的途徑：TWSE 與 TPEx 的 OpenAPI。以下端點全部依官方 swagger 原始檔逐一核對過（核對日 2026-12-08）：
+
+- TWSE：<https://openapi.twse.com.tw/v1/swagger.json>，共 143 個端點
+- TPEx：<https://www.tpex.org.tw/openapi/swagger.json>，共 225 個端點
+
+兩份 swagger 的所有端點都**沒有任何參數**，只提供最新一期資料，所以快照必須每天抓，漏掉的日子無法回補。
+
+## 每日快照端點
+
+| 名稱 | 官方說明 | URL | 資料日期欄位 |
+|---|---|---|---|
+| `twse_stock_day_all` | 上市個股日成交資訊 | `https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL` | `Date` |
+| `twse_mi_index` | 每日收盤行情-大盤統計資訊 | `https://openapi.twse.com.tw/v1/exchangeReport/MI_INDEX` | `日期` |
+| `twse_mi_margn` | 集中市場融資融券餘額 | `https://openapi.twse.com.tw/v1/exchangeReport/MI_MARGN` | **無**（見下方注意事項） |
+| `twse_punish` | 集中市場公布處置股票 | `https://openapi.twse.com.tw/v1/announcement/punish` | `Date`、`DispositionPeriod` |
+| `twse_delisted` | 終止上市公司 | `https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml` | `DelistingDate` |
+| `twse_exdiv_notice` | 上市股票除權除息預告表 | `https://openapi.twse.com.tw/v1/exchangeReport/TWT48U_ALL` | `Date` |
+| `twse_halt` | 集中市場暫停交易證券 | `https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU` | `TradingHaltDate`、`TradingResumptionDate` |
+| `twse_revenue_listed` | 上市公司每月營業收入彙總表 | `https://openapi.twse.com.tw/v1/opendata/t187ap05_L` | `資料年月`、`出表日期` |
+| `twse_tai50i` | 臺灣 50 指數歷史資料 | `https://openapi.twse.com.tw/v1/indicesReport/TAI50I` | `Date` |
+| `tpex_daily_close` | 上櫃股票行情 | `https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes` | `Date` |
+| `tpex_margin` | 上櫃股票融資融券餘額 | `https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance` | `Date` |
+| `tpex_exright` | 上櫃股票除權除息計算結果表 | `https://www.tpex.org.tw/openapi/v1/tpex_exright_daily` | `Date` |
+| `tpex_disposal` | 上櫃處置有價證券資訊 | `https://www.tpex.org.tw/openapi/v1/tpex_disposal_information` | `Date`、`DispositionPeriod` |
+| `tpex_3insti` | 上櫃股票三大法人買賣明細資訊 | `https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading` | `Date` |
+| `tpex_revenue_otc` | 上櫃公司每月營業收入彙總表 | `https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O` | `資料年月`、`出表日期` |
+
+## 注意事項
+
+- **`twse_mi_margn` 的回應沒有日期欄位。** 排程可能延遲十幾個小時，所以不能拿擷取時間當資料日期。解析時要另外推定資料日期，推定規則在解析器裡寫明並測試。
+- **TWSE 的 OpenAPI 沒有這幾份報表：** 除權除息計算結果表（TWT49U）、三大法人（T86）、減資與面額變更恢復買賣參考價。前向期間的 TWSE 除權息參考價，改用除權息當天行情的「收盤價 − 漲跌」反推。
+- **TPEx 的 OpenAPI 找不到股票的暫停交易與終止上櫃清單**，只有權證的版本。這兩項目前靠 FinMind 的歷史資料補，屬於已知缺口。
+- **臺灣 50 報酬指數受 FTSE 授權限制**，原始值只放私有 repo，公開頁面只放年度彙總。
+
+## 儲存位置
+
+- **原始回應**：一律放私有 repo `twse-daily-radar-raw`，路徑是 `openapi/<名稱>/<sha256>.json.gz`。檔名是原始位元組的 sha256，內容與官方回應逐位元組相同。
+- **公開雜湊清單**：公開 repo 的 `data/manifest.jsonl`，每份新內容一行，記錄 `sha256`、來源、URL、大小與首次擷取時間（`first_seen`），私有資料也列在內。
+- **授權確認後**：某個資料集要改成公開原始資料，必須先完成三件事：親自打開它在政府資料開放平臺的頁面、改從該頁列出的資源 URL 擷取、在同一個 commit 加上 OGDL 顯名聲明。
+
+## 容量
+
+2026-12-08 實測，所有端點一天合計約 9.7 MB（未壓縮），其中 `tpex_daily_close` 占 5.3 MB。內容沒變的端點不會重複存。公開 repo 每天只多幾行雜湊清單。私有 repo 依約定，總量超過 1 GB 時，把已結束的年份打包成 Release 附件。
