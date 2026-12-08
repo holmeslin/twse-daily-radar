@@ -103,8 +103,9 @@ func NewMarket(d Data) (*Market, error) {
 		if err != nil {
 			return nil, err
 		}
-		// A tradable bar needs real prices. Sources write no-trade days as 0;
-		// those must arrive as Halted (or another agreed status), never as 0.
+		// A tradable bar needs real prices. Sources write listed-but-untraded
+		// days as 0; by owner decision (2026-12-08) the parser turns those into
+		// Halted bars, so they defer orders and count toward buy expiry.
 		if !b.Halted && (!b.Open.IsPositive() || !b.Close.IsPositive() || !b.LimitUp.IsPositive() || !b.LimitDown.IsPositive()) {
 			return nil, fmt.Errorf("bar %s on %s: non-positive price on a tradable bar", b.Code, b.Date.Format(time.DateOnly))
 		}
@@ -262,18 +263,17 @@ type Result struct {
 
 type Config struct {
 	Capital        decimal.Decimal
-	PositionBudget decimal.Decimal // fixed per position, not a share of equity
+	PositionBudget decimal.Decimal // fixed per position, not a share of equity (owner decision 2026-12-08)
 	MaxPositions   int
 	MaxHold        int // trading sessions held before a forced exit; 0 disables
 	BuyRetryDays   int // a buy is dropped after this many failed opens
 
 	CommissionRate, MinCommission, TaxRate decimal.Decimal
-	// RoundFee rounds commission and tax to whole dollars. Unverified: no
-	// official rule found yet; only unopened secondary search results so far.
-	// Must be settled before rule registration.
+	// RoundFee rounds commission and tax to whole dollars. Floor, by owner
+	// decision 2026-12-08; no official rounding rule was found.
 	RoundFee func(decimal.Decimal) decimal.Decimal
 	// DelistFees charges commission and tax when a delisted holding is
-	// settled at its last traded price. Unconfirmed, conservative default.
+	// settled at its last traded price (owner decision 2026-12-08).
 	DelistFees bool
 }
 
