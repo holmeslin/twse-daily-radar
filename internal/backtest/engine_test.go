@@ -148,6 +148,18 @@ func TestMaxPositionsTakesTopRankedSignals(t *testing.T) {
 	}
 }
 
+// 上市首五日沒有漲跌幅限制，bar 以 0 表示，照常成交。
+func TestZeroLimitsMeanNoLimit(t *testing.T) {
+	bars := flat(3, "A", "10")
+	b := bar(1, "A", "12", "12")
+	b.LimitUp, b.LimitDown = decimal.Zero, decimal.Zero
+	bars = set(bars, b)
+	res := mustRun(t, Data{Days: days(3), Bars: bars}, scripted{buy: map[int][]string{0: {"A"}}}, DefaultConfig())
+	if len(res.Open) != 1 || !res.Open[0].EntryDate.Equal(day(1)) {
+		t.Fatalf("open = %+v, want bought on day 1", res.Open)
+	}
+}
+
 // ---- fills that cannot happen --------------------------------------------
 
 func TestLimitUpAtOpenDefersBuy(t *testing.T) {
