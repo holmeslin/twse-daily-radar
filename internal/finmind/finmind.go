@@ -7,11 +7,15 @@ package finmind
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 )
 
 const Base = "https://api.finmindtrade.com/api/v4/data"
+
+// ErrRateLimit is FinMind's hourly quota reply (status 402).
+var ErrRateLimit = errors.New("rate limit")
 
 // URL builds a request URL with parameters in sorted order, so the same
 // query always has the same URL (the manifest uses it to skip done work).
@@ -36,6 +40,9 @@ func Validate(body []byte) (int, error) {
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
 		return 0, fmt.Errorf("not a FinMind envelope: %w", err)
+	}
+	if env.Status == 402 {
+		return 0, fmt.Errorf("%w: %s", ErrRateLimit, env.Msg)
 	}
 	if env.Status != 200 || env.Data == nil {
 		return 0, fmt.Errorf("status %d: %s", env.Status, env.Msg)
