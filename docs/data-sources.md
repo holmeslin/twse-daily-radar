@@ -20,6 +20,7 @@
 | `twse_halt` | 集中市場暫停交易證券 | `https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU` | `TradingHaltDate`、`TradingResumptionDate` |
 | `twse_revenue_listed` | 上市公司每月營業收入彙總表 | `https://openapi.twse.com.tw/v1/opendata/t187ap05_L` | `資料年月`、`出表日期` |
 | `twse_tai50i` | 臺灣 50 指數歷史資料 | `https://openapi.twse.com.tw/v1/indicesReport/TAI50I` | `Date` |
+| `twse_price_limits` | 上市個股股價升降幅度 | `https://openapi.twse.com.tw/v1/exchangeReport/TWT84U` | **無**；`LastTradingDay` 是前一個成交日 |
 | `tpex_daily_close` | 上櫃股票行情 | `https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes` | `Date` |
 | `tpex_margin` | 上櫃股票融資融券餘額 | `https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance` | `Date` |
 | `tpex_exright` | 上櫃股票除權除息計算結果表 | `https://www.tpex.org.tw/openapi/v1/tpex_exright_daily` | `Date` |
@@ -30,6 +31,7 @@
 ## 注意事項
 
 - **`twse_mi_margn` 的回應沒有日期欄位。** 排程可能延遲十幾個小時，所以不能拿擷取時間當資料日期。解析時要另外推定資料日期，推定規則在解析器裡寫明並測試。
+- **`twse_price_limits`（TWT84U）是官方的每日漲跌停價表**，欄位有本日漲停價、跌停價與開盤競價基準，作為自算漲跌停的前向對帳依據。回應沒有日期欄位；社群說法是每個交易日 08:30 更新（未查證）。排程的 5 個時段都在 21:47～05:47 之間，抓到的應該都是當天交易日的表，實際日期由解析器用 `LastTradingDay` 與交易日曆推定。注意：`PreviousDayLimitUp`/`PreviousDayLimitDown` 的官方說明是前日的買進與賣出揭示價，不是漲跌停價。
 - **TWSE 的 OpenAPI 沒有這幾份報表：** 除權除息計算結果表（TWT49U）、三大法人（T86）、減資與面額變更恢復買賣參考價。前向期間的 TWSE 除權息參考價，改用除權息當天行情的「收盤價 − 漲跌」反推。
 - **TPEx 的 OpenAPI 找不到股票的暫停交易與終止上櫃清單**，只有權證的版本。這兩項目前靠 FinMind 的歷史資料補，屬於已知缺口。
 - **臺灣 50 報酬指數受 FTSE 授權限制**，原始值只放私有 repo，公開頁面只放年度彙總。

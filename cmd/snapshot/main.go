@@ -30,6 +30,7 @@ var sources = []struct{ name, url string }{
 	{"twse_halt", "https://openapi.twse.com.tw/v1/exchangeReport/TWTAWU"},
 	{"twse_revenue_listed", "https://openapi.twse.com.tw/v1/opendata/t187ap05_L"},
 	{"twse_tai50i", "https://openapi.twse.com.tw/v1/indicesReport/TAI50I"},
+	{"twse_price_limits", "https://openapi.twse.com.tw/v1/exchangeReport/TWT84U"},
 	{"tpex_daily_close", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes"},
 	{"tpex_margin", "https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance"},
 	{"tpex_exright", "https://www.tpex.org.tw/openapi/v1/tpex_exright_daily"},
