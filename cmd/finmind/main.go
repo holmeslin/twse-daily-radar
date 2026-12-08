@@ -32,7 +32,7 @@ func main() {
 	end := flag.String("end", "", "end date YYYY-MM-DD")
 	perDate := flag.Bool("per-date", false, "one full-market request per trading day")
 	raw := flag.String("raw", "raw", "root of the private raw store (a clone of twse-daily-radar-raw)")
-	manifest := flag.String("manifest", "data/manifest.jsonl", "public hash manifest")
+	manifest := flag.String("manifest", "data/manifest-finmind.jsonl", "public hash manifest (separate from the daily one, so backfill PRs never conflict with bot commits)")
 	spacing := flag.Duration("spacing", 2500*time.Millisecond, "pause between requests (Backer: 1,600/hour)")
 	flag.Parse()
 	if *dataset == "" || *start == "" {

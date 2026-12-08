@@ -52,11 +52,12 @@
 
 ```sh
 gh repo clone holmeslin/twse-daily-radar-raw raw   # raw/ 已列在 .gitignore
-export FINMIND_TOKEN=...                           # 不要寫進任何檔案或 commit
+export FINMIND_TOKEN=$(cat ~/.config/finmind/token)  # 權限 600 的本機檔案，不在 repo 裡
 go run ./cmd/finmind -per-date -dataset TaiwanStockPrice -start 2011-01-01 -end 2026-12-31
 ```
 
-- **可以重跑**：已經在 `data/manifest.jsonl` 裡的 URL 會從原始資料庫讀回，不會重抓，所以中斷後直接重跑同一行即可。
+- **獨立的清單檔**：FinMind 的雜湊紀錄寫在 `data/manifest-finmind.jsonl`，和每日快照的 `data/manifest.jsonl` 分開，回填的 PR 才不會和 bot 每天的 commit 衝突。
+- **可以重跑**：已經在 `data/manifest-finmind.jsonl` 裡的 URL 會從原始資料庫讀回，不會重抓，所以中斷後直接重跑同一行即可。
 - **遇錯即停**：遇到第一個失敗就停止。FinMind 對連續的 4xx 回應會封鎖 IP 30 分鐘。
 - **粗估量**：2011-01 到 2026-12 約 3,900 個交易日。每個逐日資料集約 3,900 次請求，以 Backer 每小時 1,600 次計，每個資料集約 2.5 小時。
 - **跑完之後**：在 `raw/` 裡 commit 並 push 原始資料；公開清單的新增行走 PR。
