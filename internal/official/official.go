@@ -27,8 +27,10 @@ type ExRight struct {
 }
 
 // ExRights pairs one snapshot's notice and limits tables. TWT84U carries no
-// date, only the previous trading day; the snapshot's trading day is taken
-// as the earliest notice date after it.
+// date, only each stock's last trading day; the table's trading day is the
+// weekday after the latest of them (halted stocks keep old dates).
+// shortcut: holidays are not skipped, so the day after a holiday gap finds no
+// notice rows and is left out; add the TWSE holiday schedule if that matters.
 //
 // Own reference = (previous close − cash + subscription price × subscription
 // ratio) / (1 + stock ratio + subscription ratio).
@@ -49,19 +51,19 @@ func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
 	if len(ls) == 0 {
 		return nil, fmt.Errorf("empty limits table")
 	}
-	prev, err := roc(ls[0].LastTradingDay)
-	if err != nil {
-		return nil, err
-	}
-	var today time.Time
-	for _, x := range ns {
-		d, err := roc(x.Date)
+	var prev time.Time
+	for _, x := range ls {
+		d, err := roc(x.LastTradingDay)
 		if err != nil {
 			return nil, err
 		}
-		if d.After(prev) && (today.IsZero() || d.Before(today)) {
-			today = d
+		if d.After(prev) {
+			prev = d
 		}
+	}
+	today := prev.AddDate(0, 0, 1)
+	for today.Weekday() == time.Saturday || today.Weekday() == time.Sunday {
+		today = today.AddDate(0, 0, 1)
 	}
 	byCode := map[string]int{}
 	for i, x := range ls {
@@ -70,7 +72,11 @@ func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
 
 	var out []ExRight
 	for _, x := range ns {
-		if d, _ := roc(x.Date); !d.Equal(today) {
+		d, err := roc(x.Date)
+		if err != nil {
+			return nil, err
+		}
+		if !d.Equal(today) {
 			continue
 		}
 		i, ok := byCode[x.Code]
