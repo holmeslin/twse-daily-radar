@@ -45,7 +45,8 @@
 ## 儲存位置
 
 - **原始回應**：一律放私有 repo `twse-daily-radar-raw`，路徑是 `openapi/<名稱>/<sha256>.json.gz`。檔名是原始位元組的 sha256，內容與官方回應逐位元組相同。
-- **公開雜湊清單**：公開 repo 的 `data/manifest.jsonl`，每份新內容一行，記錄 `sha256`、來源、URL、大小與首次擷取時間（`first_seen`），私有資料也列在內。
+- **公開雜湊清單**：公開 repo `data` 分支的 `data/manifest.jsonl`，每份新內容一行，記錄 `sha256`、來源、URL、大小與首次擷取時間（`first_seen`），私有資料也列在內。main 只收 PR，所以 bot 把每日清單推到 `data` 分支，push 時間照樣是證據；main 上的同名檔停在 2026-12-08。本機要用時：`git fetch origin data && git show origin/data:data/manifest.jsonl > data/manifest.jsonl`。
+- **補記**：私有 repo 推送成功、公開清單推送失敗時，下一次執行看到檔案已在私有 repo 但清單沒有這一行，會補記一行（`first_seen` 是補記的時間）。
 - **授權確認後**：某個資料集要改成公開原始資料，必須先完成三件事：親自打開它在政府資料開放平臺的頁面、改從該頁列出的資源 URL 擷取、在同一個 commit 加上 OGDL 顯名聲明。
 
 ## 容量

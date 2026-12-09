@@ -81,19 +81,29 @@ func TestSeenListsStoredURLs(t *testing.T) {
 
 // Two URLs can return the same body (e.g. two empty days). The manifest
 // must still map both URLs, or a rerun would fetch the second one again.
-func TestRecordMapsAnotherURLToAStoredBody(t *testing.T) {
+func TestPutMapsAnotherURLToAStoredBody(t *testing.T) {
 	dir := t.TempDir()
 	root, manifest := filepath.Join(dir, "raw"), filepath.Join(dir, "manifest.jsonl")
 	e, _, _ := Put(root, manifest, "s", "u1", []byte(`[]`), time.Now())
-	_, isNew, _ := Put(root, manifest, "s", "u2", []byte(`[]`), time.Now())
-	if isNew {
+	if _, isNew, _ := Put(root, manifest, "s", "u2", []byte(`[]`), time.Now()); isNew {
 		t.Fatal("same body should not be stored twice")
-	}
-	e.URL = "u2"
-	if err := Record(manifest, e); err != nil {
-		t.Fatal(err)
 	}
 	if seen, _ := Seen(manifest); seen["u2"] != e.SHA256 {
 		t.Fatalf("seen = %v, want u2 mapped", seen)
+	}
+}
+
+// The private store can be pushed while the public manifest push fails; the
+// next run sees the body already stored and must still record it.
+func TestPutRecordsAStoredBodyMissingFromTheManifest(t *testing.T) {
+	dir := t.TempDir()
+	root := filepath.Join(dir, "raw")
+	Put(root, filepath.Join(dir, "lost.jsonl"), "s", "u", []byte(`[1]`), time.Now())
+	manifest := filepath.Join(dir, "manifest.jsonl")
+	if _, isNew, err := Put(root, manifest, "s", "u", []byte(`[1]`), time.Now()); err != nil || isNew {
+		t.Fatalf("rerun: new=%v err=%v", isNew, err)
+	}
+	if seen, _ := Seen(manifest); seen["u"] != Hash([]byte(`[1]`)) {
+		t.Fatalf("seen = %v, want u recorded", seen)
 	}
 }

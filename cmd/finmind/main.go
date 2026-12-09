@@ -153,11 +153,6 @@ func (f *fetcher) fetch(dataset, url string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !isNew { // same body as another URL: still map this URL in the manifest
-		if err := rawstore.Record(f.manifest, e); err != nil {
-			return nil, err
-		}
-	}
 	f.seen[url] = e.SHA256
 	log.Printf("OK %s rows=%d bytes=%d new=%v sha256=%s", url, rows, len(body), isNew, e.SHA256)
 	return body, nil
