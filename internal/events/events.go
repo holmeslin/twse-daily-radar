@@ -21,6 +21,16 @@ type ExRight struct {
 	Before, Reference, Dividend, Up, Down decimal.Decimal
 }
 
+// Action is the adjustment implied by the published reference price, for
+// ex-days the dividend policy table lacks: 息 pays the price drop in cash,
+// 權 and 權息 become a share ratio that keeps the holding's value.
+func (x ExRight) Action() backtest.Action {
+	if x.Kind == "息" {
+		return backtest.Action{Code: x.Code, ExDate: x.Date, Cash: x.Before.Sub(x.Reference)}
+	}
+	return backtest.Action{Code: x.Code, ExDate: x.Date, Ratio: x.Before.Div(x.Reference)}
+}
+
 // ParseDividendResult reads a TaiwanStockDividendResult response.
 func ParseDividendResult(body []byte) ([]ExRight, error) {
 	var r struct {
