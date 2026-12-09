@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/holmeslin/twse-daily-radar/internal/backtest"
+	"github.com/holmeslin/twse-daily-radar/internal/limits"
 	"github.com/shopspring/decimal"
 )
 
@@ -94,6 +95,66 @@ func ParseCapitalReduction(body []byte) ([]Reduction, error) {
 // shortcut: assumes the standard NT$10 par; no-par and other-par stocks
 // (some KY and innovation-board issues) need their own par value.
 var parValue = decimal.NewFromInt(10)
+
+// Split is a par-value change, split or reverse split (TaiwanStockSplitPrice):
+// trading resumes on Date with Ratio new shares per old share.
+type Split struct {
+	Date     time.Time
+	Code     string
+	Ratio    decimal.Decimal
+	Up, Down decimal.Decimal
+}
+
+func (x Split) Action() backtest.Action {
+	return backtest.Action{Code: x.Code, ExDate: x.Date, Ratio: x.Ratio}
+}
+
+// ParseSplit reads a TaiwanStockSplitPrice response. The reference price is
+// rounded to a tick, so the ratio is the fraction p/q with the smallest q ≤ 10
+// for which before ÷ (p/q) lies within one tick of the reference price
+// (par 10 → 4 is 5/2, a 7-for-1 reverse split is 1/7); none is an error.
+func ParseSplit(body []byte) ([]Split, error) {
+	var r struct {
+		Data []struct {
+			Date   date            `json:"date"`
+			Code   string          `json:"stock_id"`
+			Before decimal.Decimal `json:"before_price"`
+			After  decimal.Decimal `json:"after_price"`
+			Up     decimal.Decimal `json:"max_price"`
+			Down   decimal.Decimal `json:"min_price"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &r); err != nil {
+		return nil, err
+	}
+	out := make([]Split, 0, len(r.Data))
+	for _, x := range r.Data {
+		day := x.Date.Format(time.DateOnly)
+		if !x.Before.IsPositive() || !x.After.IsPositive() {
+			return nil, fmt.Errorf("split %s %s: non-positive price", x.Code, day)
+		}
+		raw, tick := x.Before.Div(x.After), limits.Tick(x.After, x.Date.Time)
+		var ratio decimal.Decimal
+		for q := int64(1); q <= 10 && ratio.IsZero(); q++ {
+			dq := decimal.NewFromInt(q)
+			if p := raw.Mul(dq).Round(0); p.IsPositive() && within(x.Before, p.Div(dq), x.After, tick) {
+				ratio = p.Div(dq)
+			} else if p := x.After.Div(x.Before).Mul(dq).Round(0); p.IsPositive() && within(x.Before, dq.Div(p), x.After, tick) {
+				ratio = dq.Div(p) // reverse split
+			}
+		}
+		if ratio.IsZero() {
+			return nil, fmt.Errorf("split %s %s: no small fraction matches %s ÷ %s within a tick", x.Code, day, x.Before, x.After)
+		}
+		out = append(out, Split{Date: x.Date.Time, Code: x.Code, Ratio: ratio, Up: x.Up, Down: x.Down})
+	}
+	return out, nil
+}
+
+// within reports whether before ÷ ratio rounds to after: they differ by at most one tick.
+func within(before, ratio, after, tick decimal.Decimal) bool {
+	return before.Div(ratio).Sub(after).Abs().LessThanOrEqual(tick)
+}
 
 // ParseDividend reads a TaiwanStockDividend (股利政策表) response into actions,
 // one per ex date, sorted by date: cash per share on the 除息交易日 and the
