@@ -31,7 +31,7 @@ type Limit struct{ Up, Down decimal.Decimal }
 // Issue kinds.
 const (
 	KindSpread  = "spread"  // close − spread differs from the previous close: an ex day absent from the published table, or a source error
-	KindOutside = "outside" // the day's high or low lies outside the computed limits
+	KindOutside = "outside" // the day's high or low lies outside the computed limits: halted
 	KindGap     = "gap"     // a trading day inside the listed period with no row
 )
 
@@ -83,6 +83,9 @@ const noLimitDays = 5
 //   - A trading day with no row at all is filled as halted and reported
 //     (owner decision 2026-12-08): the source omits suspended days.
 //   - The limit base is the last positive close; published limits win.
+//   - A day trading outside the computed limits had a stale base (the source
+//     zeroes days that traded), so its real limits are unknown: it is halted
+//     and reported (owner decision 2026-12-09).
 //   - The first noLimitDays trading days of an IPO carry zero limits: no
 //     limit. A transfer from TPEx (櫃轉市) has none; its base is the last
 //     TPEx close.
@@ -129,6 +132,7 @@ func Build(cal []time.Time, ps []Price, pub map[string]Limit, p listing.Period) 
 			if b.LimitUp.IsPositive() && (x.High.GreaterThan(b.LimitUp) || x.Low.LessThan(b.LimitDown)) {
 				issues = append(issues, Issue{x.Date, x.Code, KindOutside,
 					fmt.Sprintf("high %s low %s outside %s–%s", x.High, x.Low, b.LimitDown, b.LimitUp)})
+				b.Halted = true
 			}
 			base = x.Close
 		}
