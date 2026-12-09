@@ -98,3 +98,21 @@ func TestRevenueKnownAt(t *testing.T) {
 		t.Fatalf("fact 1 known at %v, want 2020-04-14", got[1].KnownAt)
 	}
 }
+
+// 颱風休市時，排在當天的恢復買賣或除權息會在下一個交易日生效。
+func TestNextTradingDay(t *testing.T) {
+	cal := []time.Time{d("2016-09-26"), d("2016-09-29"), d("2016-09-30")}
+	for _, c := range []struct {
+		in, want string
+		ok       bool
+	}{
+		{"2016-09-26", "2016-09-26", true},
+		{"2016-09-28", "2016-09-29", true},
+		{"2016-10-01", "", false},
+	} {
+		got, ok := NextTradingDay(cal, d(c.in))
+		if ok != c.ok || (ok && !got.Equal(d(c.want))) {
+			t.Errorf("%s: got %s %v, want %s %v", c.in, got.Format(time.DateOnly), ok, c.want, c.ok)
+		}
+	}
+}

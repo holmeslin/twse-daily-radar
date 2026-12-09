@@ -133,6 +133,21 @@ func main() {
 				log.Fatalf("%s %s: %v", dsDividend, code, err)
 			}
 		}
+		roll := func(day *time.Time) {
+			if t, ok := events.NextTradingDay(cal, *day); ok && !t.Equal(*day) {
+				*day = t
+				counts["event moved to next trading day"]++
+			}
+		}
+		for i := range exr {
+			roll(&exr[i].Date)
+		}
+		for i := range reds {
+			roll(&reds[i].Date)
+		}
+		for i := range acts {
+			roll(&acts[i].ExDate)
+		}
 		pub := map[string]bars.Limit{}
 		for _, x := range exr {
 			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
