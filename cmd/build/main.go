@@ -35,6 +35,7 @@ const (
 	dsReduction = "TaiwanStockCapitalReductionReferencePrice"
 	dsDividend  = "TaiwanStockDividend"
 	dsRevenue   = "TaiwanStockMonthRevenue"
+	dsSplit     = "TaiwanStockSplitPrice" // full-market query, stored under id ""
 )
 
 func main() {
@@ -98,6 +99,17 @@ func main() {
 		}
 	}
 
+	splits := map[string][]events.Split{}
+	if b, ok := fm[dsSplit][""]; ok {
+		all, err := events.ParseSplit(b)
+		if err != nil {
+			log.Fatalf("%s: %v", dsSplit, err)
+		}
+		for _, x := range all {
+			splits[x.Code] = append(splits[x.Code], x)
+		}
+	}
+
 	data := backtest.Data{Days: cal, Delisted: map[string]time.Time{}}
 	var issues []bars.Issue
 	var exRows, gapRows [][]string
@@ -145,6 +157,10 @@ func main() {
 		for i := range reds {
 			roll(&reds[i].Date)
 		}
+		spl := splits[code]
+		for i := range spl {
+			roll(&spl[i].Date)
+		}
 		for i := range acts {
 			roll(&acts[i].ExDate)
 		}
@@ -155,6 +171,15 @@ func main() {
 		for _, x := range reds {
 			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
 			acts = append(acts, x.Action())
+		}
+		resume := make([]time.Time, 0, len(reds)+len(spl))
+		for _, x := range reds {
+			resume = append(resume, x.Date)
+		}
+		for _, x := range spl {
+			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
+			acts = append(acts, x.Action())
+			resume = append(resume, x.Date)
 		}
 		for _, p := range byCode[code] {
 			bs, is := bars.Build(cal, ps, pub, p)
@@ -173,7 +198,7 @@ func main() {
 				}
 			}
 			exRows = append(exRows, reconcile(code, ps, exr, acts, first, last, counts)...)
-			gapRows = append(gapRows, gapRuns(code, bs, is, reds, counts)...)
+			gapRows = append(gapRows, gapRuns(code, bs, is, resume, counts)...)
 		}
 		if b, ok := fm[dsRevenue][code]; ok {
 			fs, err := events.ParseRevenue(b, cal)
@@ -200,7 +225,7 @@ func main() {
 	for name, rows := range map[string][][]string{
 		"issues.csv":  issueRows,
 		"exright.csv": append([][]string{{"code", "date", "kind", "prev_close", "cash", "ratio", "own", "published", "result"}}, exRows...),
-		"gaps.csv":    append([][]string{{"code", "first", "last", "days", "explained_by_reduction"}}, gapRows...),
+		"gaps.csv":    append([][]string{{"code", "first", "last", "days", "explained_by_resumption"}}, gapRows...),
 	} {
 		if err := writeCSV(filepath.Join(*out, name), rows); err != nil {
 			log.Fatal(err)
@@ -267,8 +292,8 @@ func reconcile(code string, ps []bars.Price, exr []events.ExRight, acts []backte
 }
 
 // gapRuns groups gap issues into runs of consecutive bars and marks a run
-// explained when trading resumes on a capital-reduction date.
-func gapRuns(code string, bs []backtest.Bar, is []bars.Issue, reds []events.Reduction, counts map[string]int) [][]string {
+// explained when trading resumes on a capital-reduction or split date.
+func gapRuns(code string, bs []backtest.Bar, is []bars.Issue, resumeDays []time.Time, counts map[string]int) [][]string {
 	gap := map[time.Time]bool{}
 	for _, i := range is {
 		if i.Kind == bars.KindGap {
@@ -276,8 +301,8 @@ func gapRuns(code string, bs []backtest.Bar, is []bars.Issue, reds []events.Redu
 		}
 	}
 	resume := map[time.Time]bool{}
-	for _, r := range reds {
-		resume[r.Date] = true
+	for _, d := range resumeDays {
+		resume[d] = true
 	}
 	var rows [][]string
 	for i := 0; i < len(bs); i++ {
@@ -337,7 +362,7 @@ func loadFinMind(root, manifest string) (map[string]map[string][]byte, error) {
 			return nil, err
 		}
 		ds, id := q.Query().Get("dataset"), q.Query().Get("data_id")
-		if id == "" {
+		if id == "" && ds != dsSplit {
 			continue // list-type datasets
 		}
 		body, err := rawstore.Read(root, "finmind/"+ds, sha)

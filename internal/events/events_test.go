@@ -116,3 +116,37 @@ func TestNextTradingDay(t *testing.T) {
 		}
 	}
 }
+
+// 面額變更與分割：股數倍數是分母很小的分數（10 元變 2.5 元是 4，變 4 元是 5/2，
+// 反分割 7 合 1 是 1/7）。參考價四捨五入到一個 tick，所以取分母最小、
+// 換算回去和參考價差不到一個 tick 的分數；找不到就是資料有問題，要報錯。
+func TestParseSplit(t *testing.T) {
+	body := []byte(`{"status":200,"data":[
+		{"date":"2025-08-25","stock_id":"9001","type":"面額變更","before_price":546.0,"after_price":136.5,"max_price":150.0,"min_price":123.0,"open_price":136.5},
+		{"date":"2025-06-18","stock_id":"9002","type":"分割","before_price":188.65,"after_price":47.16,"max_price":51.85,"min_price":42.45,"open_price":47.16},
+		{"date":"2024-12-11","stock_id":"9003","type":"反分割","before_price":3.28,"after_price":22.96,"max_price":25.25,"min_price":20.67,"open_price":22.96},
+		{"date":"2022-09-05","stock_id":"9005","type":"面額變更","before_price":100,"after_price":40,"max_price":44,"min_price":36,"open_price":40}]}`)
+	got, err := ParseSplit(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []struct{ code, ratio, up string }{{"9001", "4", "150"}, {"9002", "4", "51.85"}, {"9003", "0.1428571428571429", "25.25"}, {"9005", "2.5", "44"}}
+	if len(got) != len(want) {
+		t.Fatalf("got %d rows", len(got))
+	}
+	for i, w := range want {
+		a := got[i].Action()
+		if a.Code != w.code || !a.Ratio.Round(16).Equal(n(w.ratio)) || !got[i].Up.Equal(n(w.up)) || !a.Cash.IsZero() {
+			t.Errorf("row %d: action %+v up %s, want %+v", i, a, got[i].Up, w)
+		}
+	}
+	if !got[0].Date.Equal(d("2025-08-25")) || !got[0].Down.Equal(n("123")) {
+		t.Errorf("row 0 = %+v", got[0])
+	}
+
+	// 100 / 37.3 = 2.681：最接近的 8/3 換算回去是 37.5，差 0.2，超過一個 tick（0.05）。
+	bad := []byte(`{"status":200,"data":[{"date":"2025-01-02","stock_id":"9004","type":"分割","before_price":100,"after_price":37.3,"max_price":41,"min_price":33.6,"open_price":37.3}]}`)
+	if _, err := ParseSplit(bad); err == nil {
+		t.Error("ratio 100/37.3 should be rejected")
+	}
+}
