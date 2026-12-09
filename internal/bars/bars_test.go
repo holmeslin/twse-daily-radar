@@ -96,10 +96,15 @@ func TestSpreadMismatchIsReported(t *testing.T) {
 	}
 }
 
-func TestPriceOutsideLimitsIsReported(t *testing.T) {
-	_, is := build(t, []Price{p("2020-01-09", "100", "111", "100", "100", "0")}, nil)
+// 超出推算的漲跌停，代表基準過時（例如來源把有交易的日子記成全 0），
+// 當天真正的漲跌停不知道，所以不讓它成交（擁有者決定，2026-12-09）。
+func TestPriceOutsideLimitsIsReportedAndHalted(t *testing.T) {
+	bs, is := build(t, []Price{p("2020-01-09", "100", "111", "100", "100", "0")}, nil)
 	if len(is) != 1 || is[0].Kind != KindOutside {
 		t.Fatalf("issues %v, want one %s", is, KindOutside)
+	}
+	if b := bs[len(bs)-1]; !b.Halted || !b.Close.Equal(n("100")) {
+		t.Fatalf("bar %+v, want halted with close 100 kept as the next base", b)
 	}
 }
 
