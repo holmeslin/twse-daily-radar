@@ -150,3 +150,19 @@ func TestParseSplit(t *testing.T) {
 		t.Error("ratio 100/37.3 should be rejected")
 	}
 }
+
+// 股利政策表缺列時，以交易所公告的參考價補上調整：除息補現金，除權與權息補換股比例。
+func TestExRightActionFillsFromPublishedReference(t *testing.T) {
+	cash := ExRight{Date: d("2020-07-14"), Code: "9999", Kind: "息", Before: n("50"), Reference: n("47.5")}
+	if a := cash.Action(); a.Code != "9999" || !a.ExDate.Equal(d("2020-07-14")) || !a.Cash.Equal(n("2.5")) || !a.Ratio.IsZero() {
+		t.Errorf("息: action %+v, want cash 2.5", a)
+	}
+	stock := ExRight{Date: d("2020-07-14"), Code: "9999", Kind: "權", Before: n("44"), Reference: n("40")}
+	if a := stock.Action(); !a.Ratio.Equal(n("1.1")) || !a.Cash.IsZero() {
+		t.Errorf("權: action %+v, want ratio 1.1", a)
+	}
+	both := ExRight{Date: d("2020-07-14"), Code: "9999", Kind: "權息", Before: n("60"), Reference: n("48")}
+	if a := both.Action(); !a.Ratio.Equal(n("1.25")) || !a.Cash.IsZero() {
+		t.Errorf("權息: action %+v, want ratio 1.25", a)
+	}
+}

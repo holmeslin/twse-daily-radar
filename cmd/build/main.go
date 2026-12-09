@@ -15,6 +15,7 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"maps"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -164,6 +165,17 @@ func main() {
 		for i := range acts {
 			roll(&acts[i].ExDate)
 		}
+		// Ex-days the policy table lacks take their adjustment from the published reference price.
+		policy := map[time.Time]bool{}
+		for _, a := range acts {
+			policy[a.ExDate] = true
+		}
+		filled := map[time.Time]backtest.Action{}
+		for _, x := range exr {
+			if !policy[x.Date] && x.Reference.IsPositive() && !x.Reference.Equal(x.Before) {
+				filled[x.Date] = x.Action()
+			}
+		}
 		pub := map[string]bars.Limit{}
 		for _, x := range exr {
 			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
@@ -192,12 +204,12 @@ func main() {
 				data.Delisted[code] = bs[len(bs)-1].Date
 			}
 			first, last := bs[0].Date, bs[len(bs)-1].Date
-			for _, a := range acts {
+			for _, a := range slices.Concat(acts, slices.Collect(maps.Values(filled))) {
 				if !a.ExDate.Before(first) && !a.ExDate.After(last) {
 					data.Actions = append(data.Actions, a)
 				}
 			}
-			exRows = append(exRows, reconcile(code, ps, exr, acts, first, last, counts)...)
+			exRows = append(exRows, reconcile(code, ps, exr, acts, filled, first, last, counts)...)
 			gapRows = append(gapRows, gapRuns(code, bs, is, resume, counts)...)
 		}
 		if b, ok := fm[dsRevenue][code]; ok {
@@ -249,9 +261,10 @@ func main() {
 
 // reconcile compares the published ex-rights reference price with one
 // computed from the previous close and the dividend policy:
-// (close − cash) / (1 + stock dividend / par). Cash capital increases are
-// not modelled; those rows show up as mismatches to explain.
-func reconcile(code string, ps []bars.Price, exr []events.ExRight, acts []backtest.Action, first, last time.Time, counts map[string]int) [][]string {
+// (close − cash) / (1 + stock dividend / par). Ex-days without a policy row
+// are not reconciled: filled ones took their adjustment from the published
+// price, the rest (mostly cash capital increases) left the price unchanged.
+func reconcile(code string, ps []bars.Price, exr []events.ExRight, acts []backtest.Action, filled map[time.Time]backtest.Action, first, last time.Time, counts map[string]int) [][]string {
 	var rows [][]string
 	for _, x := range exr {
 		if x.Date.Before(first) || x.Date.After(last) {
@@ -281,7 +294,10 @@ func reconcile(code string, ps []bars.Price, exr []events.ExRight, acts []backte
 		result := "match"
 		switch {
 		case !found:
-			result = "no_policy_row"
+			result = "no_policy_row_no_effect"
+			if _, ok := filled[x.Date]; ok {
+				result = "no_policy_row_filled"
+			}
 		case own.Sub(x.Reference).Abs().GreaterThan(decimal.RequireFromString("0.01")):
 			result = "mismatch"
 		}
