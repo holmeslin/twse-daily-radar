@@ -10,7 +10,7 @@ import (
 
 func n(s string) decimal.Decimal { return decimal.RequireFromString(s) }
 
-// 前一交易日是 115/12/07，所以今天的除權息是預告表上 12/07 之後最早的那一天（12/08）。
+// 前一交易日是 115/12/07（一），所以今天是 12/08。
 // 12/09 那筆還沒到，不對帳。
 func TestExRights(t *testing.T) {
 	notice := []byte(`[
@@ -39,5 +39,27 @@ func TestExRights(t *testing.T) {
 		if g.Code != w.code || !g.Own.Equal(n(w.own)) || g.Match != w.match || g.Date.Format("2006-01-02") != "2026-12-08" {
 			t.Fatalf("row %d = %+v, want %+v", i, g, w)
 		}
+	}
+}
+
+// 今天是前一交易日之後的下一個平日，不是預告表上最早的日期：
+// 12/08（二）收盤後的表是 12/09 的，12/09 沒有人除權息，12/10 那筆不能拿來對。
+// 停牌股的 LastTradingDay 停在很久以前，前一交易日要取最大值。
+func TestExRightsTodayIsTheNextWeekday(t *testing.T) {
+	notice := []byte(`[
+		{"Date":"1151210","Code":"9001","Name":"甲","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"0.500000"}]`)
+	limits := []byte(`[
+		{"Code":"9009","TodayOpeningRefPrice":"10.00","PreviousDayPrice":"10.00","LastTradingDay":"1140212"},
+		{"Code":"9001","TodayOpeningRefPrice":"50.00","PreviousDayPrice":"50.00","LastTradingDay":"1151208"}]`)
+	if got, err := ExRights(notice, limits); err != nil || len(got) != 0 {
+		t.Fatalf("got %+v, %v; want no rows on 2026-12-09", got, err)
+	}
+
+	// 週五 12/04 收盤後的表是週一 12/07 的。
+	notice = []byte(`[
+		{"Date":"1151207","Code":"9001","Name":"甲","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"0.500000"}]`)
+	limits = []byte(`[{"Code":"9001","TodayOpeningRefPrice":"49.50","PreviousDayPrice":"50.00","LastTradingDay":"1151204"}]`)
+	if got, err := ExRights(notice, limits); err != nil || len(got) != 1 || !got[0].Match {
+		t.Fatalf("got %+v, %v; want one match on 2026-12-07", got, err)
 	}
 }
