@@ -43,6 +43,14 @@ jobs:
           ssh-key: ${{ secrets.RAW_DEPLOY_KEY }}
           path: raw
 
+      # main only takes PRs, so the bot keeps the public manifest on the data branch.
+      - name: Check out public manifest branch
+        if: env.DRY_RUN != 'true'
+        uses: actions/checkout@v7
+        with:
+          ref: data
+          path: pub
+
       - name: Fetch
         id: fetch
         continue-on-error: true
@@ -50,7 +58,7 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then
             go run ./cmd/snapshot -dry-run
           else
-            go run ./cmd/snapshot -raw raw/openapi -manifest data/manifest.jsonl
+            go run ./cmd/snapshot -raw raw/openapi -manifest pub/data/manifest.jsonl
           fi
 
       # Commit whatever succeeded even if some sources failed. Raw bodies go
@@ -68,6 +76,7 @@ jobs:
 
       - name: Commit manifest (public)
         if: env.DRY_RUN != 'true'
+        working-directory: pub
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

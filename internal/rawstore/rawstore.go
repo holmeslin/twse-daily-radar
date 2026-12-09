@@ -43,14 +43,20 @@ func Validate(body []byte) (rows int, err error) {
 	return len(arr), nil
 }
 
-// Put stores body under root/source/<sha256>.json.gz and appends an Entry to
-// manifest, unless that body is already stored. It reports whether it was new.
+// Put stores body under root/source/<sha256>.json.gz, unless it is already
+// stored, and appends an Entry to manifest unless the manifest already maps url
+// to this body. It reports whether the body was new to the store.
 // The store is append-only: existing files are never rewritten.
 func Put(root, manifest, source, url string, body []byte, now time.Time) (Entry, bool, error) {
 	e := Entry{SHA256: Hash(body), Source: source, URL: url, Bytes: len(body), FirstSeen: now.UTC()}
 	path := filepath.Join(root, source, e.SHA256+".json.gz")
 	if _, err := os.Stat(path); err == nil {
-		return e, false, nil
+		// Another URL with the same body, or a manifest push that failed after the store was pushed.
+		seen, err := Seen(manifest)
+		if err != nil || seen[url] == e.SHA256 {
+			return e, false, err
+		}
+		return e, false, Record(manifest, e)
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return e, false, err
 	}
