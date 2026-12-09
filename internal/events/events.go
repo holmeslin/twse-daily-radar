@@ -186,6 +186,17 @@ func ParseRevenue(body []byte, cal []time.Time) ([]backtest.Fact, error) {
 	return out, nil
 }
 
+// NextTradingDay returns day if it is in the sorted calendar, else the first
+// trading day after it (an event scheduled on a typhoon closure takes effect
+// at the next open); false when cal ends before day.
+func NextTradingDay(cal []time.Time, day time.Time) (time.Time, bool) {
+	i, _ := slices.BinarySearchFunc(cal, day, func(a, b time.Time) int { return a.Compare(b) })
+	if i >= len(cal) {
+		return time.Time{}, false
+	}
+	return cal[i], true
+}
+
 // date decodes FinMind's YYYY-MM-DD strings.
 type date struct{ time.Time }
 
