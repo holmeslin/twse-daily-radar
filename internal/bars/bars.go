@@ -6,6 +6,7 @@ package bars
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -59,14 +60,15 @@ func ParseFinMind(body []byte) ([]Price, error) {
 			Spread decimal.Decimal `json:"spread"`
 		} `json:"data"`
 	}
+	// json 與 time 的錯誤訊息會帶出欄位值，只回固定訊息。
 	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, err
+		return nil, errors.New("TaiwanStockPrice: 回應不是預期的 JSON")
 	}
 	out := make([]Price, 0, len(r.Data))
 	for _, x := range r.Data {
 		dt, err := time.Parse(time.DateOnly, x.Date)
 		if err != nil {
-			return nil, err
+			return nil, errors.New("TaiwanStockPrice: date 不是 YYYY-MM-DD")
 		}
 		out = append(out, Price{Date: dt, Code: x.Code, Open: x.Open, High: x.High, Low: x.Low, Close: x.Close, Spread: x.Spread, Volume: x.Volume, Value: x.Value})
 	}

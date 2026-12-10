@@ -72,7 +72,7 @@ func TestCollectBasic(t *testing.T) {
 			{srcMargin, at("2026-12-23", 10, 3), marBody("9001", "6", "7", "9002", "1", "2")},
 		},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(gaps) != 0 || len(days) != 2 {
 		t.Fatalf("days=%d gaps=%v err=%v", len(days), gaps, err)
 	}
@@ -94,7 +94,7 @@ func TestCollectLatestVersionWins(t *testing.T) {
 			{srcDayAll, at("2026-12-22", 14, 0), sdaBody("1151222", "9001", "52")},
 		},
 	})
-	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 1 || !days[0].Rows["9001"].Close.Equal(dec("52")) {
 		t.Fatalf("days=%+v err=%v", days, err)
 	}
@@ -112,7 +112,7 @@ func TestCollectMarginMatchesOldestVersion(t *testing.T) {
 			{srcMargin, at("2026-12-23", 10, 2), marBody("9001", "6", "7")},
 		},
 	})
-	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 1 || !days[0].Rows["9001"].Close.Equal(dec("52")) || days[0].Short["9001"] != 6 {
 		t.Fatalf("days=%+v err=%v", days, err)
 	}
@@ -127,7 +127,7 @@ func TestCollectMarginFallsBackToLaterVersion(t *testing.T) {
 		},
 		srcMargin: {{srcMargin, at("2026-12-22", 14, 2), marBody("9001", "5", "6")}},
 	})
-	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 1 || days[0].Short["9001"] != 6 {
 		t.Fatalf("days=%+v err=%v", days, err)
 	}
@@ -139,7 +139,7 @@ func TestCollectIgnoresUnmatchedLimits(t *testing.T) {
 		// LastTradingDay 是 12-22，所以這張表推定為 12-23，沒有對應的日成交。
 		srcLimits: {{srcLimits, at("2026-12-22", 10, 1), limBody("1151222", "9001", "50")}},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 1 || len(days[0].Limits) != 0 || len(gaps) != 0 {
 		t.Fatalf("days=%+v gaps=%v err=%v", days, gaps, err)
 	}
@@ -154,7 +154,7 @@ func TestCollectMarginNotReused(t *testing.T) {
 		// 12-23 那一晚 MI_MARGN 內容沒變，沒有新版本。
 		srcMargin: {{srcMargin, at("2026-12-22", 10, 2), marBody("9001", "5", "6")}},
 	})
-	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 2 || days[0].Short == nil || days[1].Short != nil {
 		t.Fatalf("days=%+v err=%v", days, err)
 	}
@@ -175,7 +175,7 @@ func TestCollectMarginAfterMissingNight(t *testing.T) {
 			{srcMargin, at("2026-12-25", 10, 2), marBody("9001", "8", "9")},
 		},
 	})
-	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 4 {
 		t.Fatalf("days=%d err=%v", len(days), err)
 	}
@@ -200,7 +200,7 @@ func TestCollectMarginChainBroken(t *testing.T) {
 			{srcMargin, at("2026-12-24", 10, 2), marBody("9001", "10", "11")},
 		},
 	})
-	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 3 || days[0].Short == nil || days[1].Short != nil || days[2].Short == nil {
 		t.Fatalf("days=%+v err=%v", days, err)
 	}
@@ -232,7 +232,7 @@ func TestCollectMarginChainThreshold(t *testing.T) {
 				{srcMargin, at("2026-12-23", 10, 2), marBody(d2...)},
 			},
 		})
-		days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+		days, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 		if err != nil || len(days) != 2 || (days[1].Short != nil) != c.wantOK {
 			t.Fatalf("錯 %d 檔：Short=%v err=%v", c.wrong, days[1].Short != nil, err)
 		}
@@ -247,7 +247,7 @@ func TestCollectGapsSkipHolidays(t *testing.T) {
 		},
 	})
 	// 12-25 休市，12-26、12-27 是週末。
-	days, gaps, err := Collect(read, holidays(t, "2026-12-25\n"), day("2026-12-24"))
+	days, gaps, _, err := Collect(read, holidays(t, "2026-12-25\n"), day("2026-12-24"))
 	if err != nil || len(days) != 2 || len(gaps) != 0 {
 		t.Fatalf("days=%d gaps=%v err=%v", len(days), gaps, err)
 	}
@@ -263,7 +263,7 @@ func TestCollectGapFilledFromNextDay(t *testing.T) {
 		srcLimits: {{srcLimits, at("2026-12-23", 10, 1), limBody("1151223", "9001", "51", "9002", "")}},
 		srcMargin: {{srcMargin, at("2026-12-24", 10, 2), marBody("9001", "6", "7")}},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(gaps) != 1 || !gaps[0].Equal(day("2026-12-23")) || len(days) != 3 {
 		t.Fatalf("days=%d gaps=%v err=%v", len(days), gaps, err)
 	}
@@ -272,7 +272,8 @@ func TestCollectGapFilledFromNextDay(t *testing.T) {
 		t.Fatalf("補回的日子不對：%+v", p)
 	}
 	// 9002 的前一日價格是空字串（零），不補。
-	if len(p.Rows) != 1 || !p.Rows["9001"].Close.Equal(dec("51")) || p.Short["9001"] != 6 {
+	// 融券前日餘額沒有經過串接驗證，Partial 的融券一律缺漏。
+	if len(p.Rows) != 1 || !p.Rows["9001"].Close.Equal(dec("51")) || p.Short != nil {
 		t.Fatalf("補回的內容不對：%+v", p)
 	}
 	if days[0].Partial || days[2].Partial {
@@ -296,7 +297,7 @@ func TestCollectMarginAfterGap(t *testing.T) {
 			{srcMargin, at("2026-12-24", 10, 2), marBody("9001", "6", "7")},
 		},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 2 || len(gaps) != 1 || days[0].Short == nil || days[1].Short != nil {
 		t.Fatalf("days=%+v gaps=%v err=%v", days, gaps, err)
 	}
@@ -314,7 +315,7 @@ func TestCollectGapNextDayAlsoMissing(t *testing.T) {
 			{srcLimits, at("2026-12-24", 10, 1), limBody("1151224", "9001", "52")}, // 推定 12-25
 		},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(gaps) != 2 || len(days) != 3 {
 		t.Fatalf("days=%d gaps=%v err=%v", len(days), gaps, err)
 	}
@@ -330,12 +331,12 @@ func TestCollectGapWithoutLimits(t *testing.T) {
 			{srcDayAll, at("2026-12-24", 10, 0), sdaBody("1151224", "9001", "52")},
 		},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(gaps) != 1 || len(days) != 2 {
 		t.Fatalf("days=%d gaps=%v err=%v", len(days), gaps, err)
 	}
 	// from 之前的缺日不列入。
-	if _, gaps, _ = Collect(read, calendar.Holidays{}, day("2026-12-24")); len(gaps) != 0 {
+	if _, gaps, _, _ = Collect(read, calendar.Holidays{}, day("2026-12-24")); len(gaps) != 0 {
 		t.Fatalf("gaps=%v", gaps)
 	}
 }
@@ -350,7 +351,7 @@ func TestCollectSkipsEmptyVersions(t *testing.T) {
 		srcLimits: {{srcLimits, at("2026-12-22", 10, 1), []byte(`[]`)}},
 		srcMargin: {{srcMargin, at("2026-12-22", 10, 2), []byte(`[]`)}},
 	})
-	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	days, gaps, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 1 || len(gaps) != 0 || days[0].Limits != nil || days[0].Short != nil {
 		t.Fatalf("days=%+v gaps=%v err=%v", days, gaps, err)
 	}
@@ -364,7 +365,7 @@ func TestCollectRejectsUnsorted(t *testing.T) {
 			{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")},
 		},
 	})
-	if _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22")); err == nil || !strings.Contains(err.Error(), srcDayAll) {
+	if _, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22")); err == nil || !strings.Contains(err.Error(), srcDayAll) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -374,9 +375,24 @@ func TestCollectParseError(t *testing.T) {
 	read := fake(map[string][]Snapshot{
 		srcDayAll: {{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "abc")}},
 	})
-	_, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	_, _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err == nil || !strings.Contains(err.Error(), srcDayAll) || !strings.Contains(err.Error(), "9001") ||
 		!strings.Contains(err.Error(), "ClosingPrice") || strings.Contains(err.Error(), "abc") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// 解析失敗的漲跌停表版本略過並計數，不讓整次收集失敗。
+func TestCollectSkipsBadLimits(t *testing.T) {
+	read := fake(map[string][]Snapshot{
+		srcDayAll: {{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")}},
+		srcLimits: {
+			{srcLimits, at("2026-12-21", 10, 1), []byte(`[{"Code":"9001","LastTradingDay":"壞掉"}]`)},
+			{srcLimits, at("2026-12-22", 10, 1), limBody("1151221", "9001", "49")},
+		},
+	})
+	days, _, skipped, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	if err != nil || skipped != 1 || len(days) != 1 || len(days[0].Limits) != 1 {
+		t.Fatalf("days=%+v skipped=%d err=%v", days, skipped, err)
 	}
 }

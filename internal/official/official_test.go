@@ -87,3 +87,18 @@ func TestExRightsSkipsHoliday(t *testing.T) {
 		t.Fatalf("got %+v, %v; want one match on 2026-12-28", got, err)
 	}
 }
+
+// 不是今天、或代號空白的列，在嚴格解析之前就略過；認購欄位不是數字時當零（公式不用它們）。
+func TestExRightsSkipsOtherRowsAndLenientSubscription(t *testing.T) {
+	notice := []byte(`[
+		{"Date":"1151299","Code":" ","Name":"","Exdividend":"","StockDividendRatio":"x","SubscriptionRatio":"x","SubscriptionPricePerShare":"x","CashDividend":"x"},
+		{"Date":"1151209","Code":"9002","Name":"乙","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"壞掉"},
+		{"Date":"1151208","Code":"9001","Name":"甲","Exdividend":"權息","StockDividendRatio":"","SubscriptionRatio":"未定","SubscriptionPricePerShare":"尚未決定","CashDividend":"0.500000"}]`)
+	limits := []byte(`[
+		{"Code":"9001","TodayLimitUp":"99.00","TodayLimitDown":"1.00","TodayOpeningRefPrice":"49.50","PreviousDayPrice":"50.00","LastTradingDay":"1151207"},
+		{"Code":"9002","TodayLimitUp":"99.00","TodayLimitDown":"1.00","TodayOpeningRefPrice":"10.00","PreviousDayPrice":"10.00","LastTradingDay":"1151207"}]`)
+	got, err := ExRights(notice, limits, calendar.Holidays{})
+	if err != nil || len(got) != 1 || got[0].Code != "9001" || !got[0].Own.Equal(n("49.5")) || !got[0].Match || !got[0].SubPrice.IsZero() {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}

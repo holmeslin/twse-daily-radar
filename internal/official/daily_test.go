@@ -131,6 +131,7 @@ func TestParseAltered(t *testing.T) {
 func TestParseNotice(t *testing.T) {
 	got, err := ParseNotice([]byte(`[
 		{"Date":"1151222","Code":"9001","Name":"甲","Exdividend":"息","CashDividend":"1.5"},
+		{"Date":"1151299","Code":"","Name":"","Exdividend":"","CashDividend":""},
 		{"Date":"1151223","Code":"9002","Name":"乙","Exdividend":"權","CashDividend":""}]`))
 	if err != nil || len(got) != 2 || got[0].Code != "9001" || ymd(got[0].Date) != "2026-12-22" || got[1].Code != "9002" || ymd(got[1].Date) != "2026-12-23" {
 		t.Fatalf("got %+v, %v", got, err)

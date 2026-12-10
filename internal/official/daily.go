@@ -48,7 +48,7 @@ type Disposal struct {
 
 type row map[string]string
 
-// cols 逐欄讀同一列。第一個錯誤之後的讀取都回傳零值，讀完再看 err。
+// cols 逐欄讀同一列。只保留第一個錯誤，之後的欄位照樣解析；讀完再看 err。
 type cols struct {
 	r    row
 	code string
@@ -247,7 +247,23 @@ type NoticeRow struct {
 	Date time.Time
 }
 
-// ParseNotice 解析 TWT48U_ALL，只讀 Code 與 Date。
+// ParseNotice 解析 TWT48U_ALL，只讀 Code 與 Date。代號空白的列略過，不讓整份表失敗。
 func ParseNotice(body []byte) ([]NoticeRow, error) {
-	return parse(body, "Code", func(c *cols) NoticeRow { return NoticeRow{Code: c.code, Date: c.date("Date")} })
+	rs, err := decode(body)
+	if err != nil {
+		return nil, err
+	}
+	var out []NoticeRow
+	for i, r := range rs {
+		if strings.TrimSpace(r["Code"]) == "" {
+			continue
+		}
+		c := newCols(r, i, "Code")
+		n := NoticeRow{Code: c.code, Date: c.date("Date")}
+		if c.err != nil {
+			return nil, c.err
+		}
+		out = append(out, n)
+	}
+	return out, nil
 }

@@ -25,7 +25,8 @@ type Day struct {
 	Limits map[string]official.LimitRow
 	// Short 是各檔融券今日餘額。nil 表示這一天的融券缺漏，不能用前一天代替。
 	Short map[string]int64
-	// Partial 表示這一天沒有 STOCK_DAY_ALL，只從隔天的表補回前日收盤與融券前日餘額。
+	// Partial 表示這一天沒有 STOCK_DAY_ALL，只從隔天的漲跌停表補回前日收盤；
+	// 融券前日餘額沒有經過串接驗證，Partial 的 Short 一律為 nil。
 	Partial bool
 }
 
@@ -55,7 +56,8 @@ type marginVersion struct {
 // 否則回傳錯誤：同一天取最後一版、融券依序比對，都靠這個順序。
 // gaps 是 from 到最後一個有日成交的日子之間，沒有日成交的交易日；
 // 隔天的漲跌停表在時，仍會補一個 Partial 的 Day，但缺日照列在 gaps。
-func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps []time.Time, err error) {
+// 解析失敗的漲跌停表版本略過，不讓整次收集失敗，筆數回傳在 skippedLimits。
+func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps []time.Time, skippedLimits int, err error) {
 	// 後面的 read 都經過 load，確認版本依 FirstSeen 由舊到新。
 	load := func(source string) ([]Snapshot, error) {
 		ss, err := read(source)
@@ -66,7 +68,7 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 	}
 	all, err := load(srcDayAll)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	// 同一天有多版時，後面的版本蓋掉前面的。
 	sda := map[time.Time]dayVersion{}
@@ -76,17 +78,17 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 		}
 		date, rows, err := official.ParseStockDayAll(s.Body)
 		if err != nil {
-			return nil, nil, fmt.Errorf("解析 %s（%s 擷取）：%w", srcDayAll, s.FirstSeen.Format(time.DateOnly), err)
+			return nil, nil, 0, fmt.Errorf("解析 %s（%s 擷取）：%w", srcDayAll, s.FirstSeen.Format(time.DateOnly), err)
 		}
 		sda[date] = dayVersion{rows, append(sda[date].seens, s.FirstSeen)}
 	}
 	if len(sda) == 0 {
-		return nil, nil, nil
+		return nil, nil, 0, nil
 	}
 
 	snaps, err := load(srcLimits)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	limits := map[time.Time][]official.LimitRow{}
 	for _, s := range snaps {
@@ -95,20 +97,21 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 		}
 		date, rows, err := official.ParseLimits(s.Body, h)
 		if err != nil {
-			return nil, nil, fmt.Errorf("解析 %s（%s 擷取）：%w", srcLimits, s.FirstSeen.Format(time.DateOnly), err)
+			skippedLimits++ // 少一天的漲跌停表只影響參考價與缺日補回，不值得整次失敗
+			continue
 		}
 		limits[date] = rows
 	}
 
 	snaps, err = load(srcMargin)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	var margins []marginVersion
 	for _, s := range snaps {
 		rows, err := official.ParseMargin(s.Body)
 		if err != nil {
-			return nil, nil, fmt.Errorf("解析 %s（%s 擷取）：%w", srcMargin, s.FirstSeen.Format(time.DateOnly), err)
+			return nil, nil, 0, fmt.Errorf("解析 %s（%s 擷取）：%w", srcMargin, s.FirstSeen.Format(time.DateOnly), err)
 		}
 		if len(rows) > 0 {
 			margins = append(margins, marginVersion{rows, s.FirstSeen})
@@ -167,10 +170,10 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 			continue
 		}
 		gaps = append(gaps, g)
-		// 缺日的收盤在隔天漲跌停表的 PreviousDayPrice，融券餘額在隔天 MI_MARGN 的 ShortPrev。
+		// 缺日的收盤在隔天漲跌停表的 PreviousDayPrice。隔天 MI_MARGN 的 ShortPrev 沒有可串接的版本驗證，不採用。
 		// 隔天也沒有日成交時，那張表推定的日子對不上，不使用。價格為零表示沒有前一日價格，不補。
 		next := h.Next(g)
-		nv, ok := sda[next]
+		_, ok := sda[next]
 		ls := limits[next]
 		if !ok || ls == nil {
 			continue
@@ -181,16 +184,10 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 				p.Rows[l.Code] = official.DayRow{Code: l.Code, Close: l.PrevClose}
 			}
 		}
-		if m := marginOf(nv); m != nil {
-			p.Short = map[string]int64{}
-			for _, r := range m.rows {
-				p.Short[r.Code] = r.ShortPrev
-			}
-		}
 		days = append(days, p)
 	}
 	slices.SortFunc(days, func(a, b Day) int { return a.Date.Compare(b.Date) })
-	return days, gaps, nil
+	return days, gaps, skippedLimits, nil
 }
 
 // empty 回報回應是不是空陣列。快照只驗證回應是 JSON 陣列就照存，空陣列也會進歷史；

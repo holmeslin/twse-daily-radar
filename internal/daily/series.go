@@ -2,6 +2,7 @@ package daily
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -13,7 +14,7 @@ import (
 )
 
 // Series 是一檔股票由 FinMind 歷史接上每日快照的逐日序列，各切片同長、依日期遞增。
-// Partial 為 true 的日子是從隔天的表補回的缺日，只有收盤與融券（High、Volume、Value 為零）。
+// Partial 為 true 的日子是從隔天的表補回的缺日，只有收盤（High、Volume、Value 為零，融券缺漏）。
 type Series struct {
 	Code                  string
 	Dates                 []time.Time
@@ -24,6 +25,7 @@ type Series struct {
 	Partial               []bool // 該日是 Partial 補回的缺日
 	Events                []Event
 	Untrusted             []time.Time // 還原價不可信的日子：Partial 補回的日子，以及公司行動前一日收盤缺漏的日子
+	Gaps                  []time.Time // 這一檔的缺日（交給 Splice 的 gaps，已排序）
 	// VolumeChecked 是歷史與快照都有、比過成交股數的日子；VolumeMismatch 是其中成交股數不同的日子。
 	VolumeChecked, VolumeMismatch []time.Time
 }
@@ -68,6 +70,7 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 	}
 	acts := append([]backtest.Action(nil), histActs...)
 	gaps = slices.SortedFunc(slices.Values(gaps), time.Time.Compare)
+	s.Gaps = gaps
 	// gapIn 回報 (from, to) 之間是否有缺日。
 	gapIn := func(from, to time.Time) bool {
 		i, found := slices.BinarySearchFunc(gaps, from, time.Time.Compare)
@@ -158,8 +161,9 @@ func ParseFinMindShort(body []byte) (map[time.Time]int64, error) {
 			Today int64  `json:"ShortSaleTodayBalance"`
 		} `json:"data"`
 	}
+	// json 的錯誤訊息會帶出欄位值，只回固定訊息。
 	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, fmt.Errorf("ShortSaleTodayBalance: %w", err)
+		return nil, errors.New("TaiwanStockMarginPurchaseShortSale: 回應不是預期的 JSON（date、ShortSaleTodayBalance）")
 	}
 	out := make(map[time.Time]int64, len(r.Data))
 	for _, x := range r.Data {

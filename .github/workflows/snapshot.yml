@@ -2,7 +2,8 @@ name: snapshot
 
 on:
   # Five staggered slots, off the top of the hour (Taipei 21:47, 23:17, 01:17,
-  # 03:47, 05:47). The store is content-addressed, so a repeat is a no-op.
+  # 03:47, 05:47). 原始資料以內容定址，重複擷取不會多存一份；但私有庫的
+  # status/sources.json 每次都會更新擷取時間，所以每一輪都會有一個 commit。
   schedule:
     - cron: "47 13 * * *"
     - cron: "17 15 * * *"

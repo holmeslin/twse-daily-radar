@@ -2,6 +2,7 @@ package daily
 
 import (
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -183,5 +184,26 @@ func TestSpliceNoTradeAfterGapKeepsFlag(t *testing.T) {
 	}
 	if len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-09")}) {
 		t.Fatalf("Events %+v，Untrusted %v", s.Events, s.Untrusted)
+	}
+}
+
+// Splice 保留交給它的缺日。
+func TestSpliceKeepsGaps(t *testing.T) {
+	gaps := []time.Time{day("2026-03-05")}
+	s, err := Splice("9001", hist3(), nil, nil, []Day{fwd("2026-03-06", "56", "1", "55", 5000)}, gaps, never)
+	if err != nil || !slices.Equal(s.Gaps, gaps) {
+		t.Fatalf("Gaps=%v err=%v", s.Gaps, err)
+	}
+}
+
+// 解析錯誤不帶出欄位值。
+func TestParseFinMindShortErrorOmitsValue(t *testing.T) {
+	_, err := ParseFinMindShort([]byte(`{"data":[{"date":"2026-03-02","ShortSaleTodayBalance":98765.5}]}`))
+	if err == nil || strings.Contains(err.Error(), "98765") || !strings.Contains(err.Error(), "ShortSaleTodayBalance") {
+		t.Fatalf("err = %v", err)
+	}
+	_, err = ParseFinMindShort([]byte(`{"data":[{"date":"2026-13-99","ShortSaleTodayBalance":1}]}`))
+	if err == nil || strings.Contains(err.Error(), "2026-13-99") {
+		t.Fatalf("err = %v", err)
 	}
 }

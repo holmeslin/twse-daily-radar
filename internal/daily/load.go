@@ -30,6 +30,9 @@ const (
 )
 
 // Market 是盤前雷達一次需要的全部逐日資料。
+//
+// 呼叫端要自己確認兩件事：Holidays.HasYear 涵蓋當年，否則交易日只扣週末；
+// Halts、Disposals、Altered 只是各來源的最新一版，新不新要看 Status[來源].LastSuccess。
 type Market struct {
 	Series    map[string]Series // 在 LastDay 仍上市的股票
 	Gaps      []time.Time       // 第一個快照日前 FinMind 涵蓋的最後一天之後、到 LastDay 之間沒有日成交快照的交易日
@@ -39,6 +42,8 @@ type Market struct {
 	Disposals []official.Disposal
 	Altered   []string
 	Holidays  calendar.Holidays
+	// SkippedLimits 是解析失敗而略過的漲跌停表版本數。
+	SkippedLimits int
 }
 
 // Load 從私有庫一次載入盤前雷達需要的資料。rawRoot 底下 openapi/ 是每日快照，
@@ -101,7 +106,7 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 	// 收集兩次：第一次只為了找出第一個快照日（from 在很遠的未來，不列缺日）；
 	// 缺日從 FinMind 在那一天之前涵蓋的最後一天之後算起，不用 FinMind 的最新一天，
 	// 因為個別檔案可能晚幾天才擷取。Partial 只補 from 之後的缺日，所以要再收集一次。
-	days, _, err := Collect(read, h, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
+	days, _, _, err := Collect(read, h, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		return m, err
 	}
@@ -112,7 +117,7 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 	if i, _ := slices.BinarySearchFunc(cal, from, time.Time.Compare); i > 0 {
 		from = h.Next(cal[i-1])
 	}
-	days, m.Gaps, err = Collect(read, h, from)
+	days, m.Gaps, m.SkippedLimits, err = Collect(read, h, from)
 	if err != nil {
 		return m, err
 	}

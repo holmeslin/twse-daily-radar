@@ -159,6 +159,9 @@ func TestLoadPerCodeHistoryGap(t *testing.T) {
 	if len(s.Dates) != 4 || len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-12-17")}) {
 		t.Fatalf("9002：%d 筆、事件 %v、不可信 %v", len(s.Dates), s.Events, s.Untrusted)
 	}
+	if !slices.Equal(s.Gaps, []time.Time{day("2026-12-16")}) || len(m.Series["9001"].Gaps) != 0 {
+		t.Fatalf("逐檔缺日：9002 %v，9001 %v", s.Gaps, m.Series["9001"].Gaps)
+	}
 }
 
 // FinMind 最後一天與第一個快照日之間缺一天，而且沒有隔天的漲跌停表可補：列入 Gaps。

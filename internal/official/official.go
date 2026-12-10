@@ -5,6 +5,7 @@ package official
 import (
 	"cmp"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/holmeslin/twse-daily-radar/internal/calendar"
@@ -47,19 +48,28 @@ func ExRights(notice, limitsTable []byte, h calendar.Holidays) ([]ExRight, error
 	}
 
 	var out []ExRight
+	// lenient 讀認購欄位：公式不用它們，不是數字時當零，不讓整份預告表失敗。
+	lenient := func(x row, field string) decimal.Decimal {
+		d, _ := decimal.NewFromString(strings.ReplaceAll(strings.TrimSpace(x[field]), ",", ""))
+		return d
+	}
 	for i, x := range ns {
+		// 先比對代號與日期，其他列（代號空白、不在漲跌停表、不是今天）不做嚴格解析。
+		l, ok := byCode[strings.TrimSpace(x["Code"])]
+		if !ok {
+			continue
+		}
 		c := newCols(x, i, "Code")
 		d := c.date("Date")
 		if c.err != nil {
 			return nil, c.err
 		}
-		l, ok := byCode[c.code]
-		if !d.Equal(today) || !ok {
+		if !d.Equal(today) {
 			continue
 		}
 		r := ExRight{Date: today, Code: c.code, Kind: c.str("Exdividend"), PrevClose: l.PrevClose, Published: l.Ref,
 			Cash: c.dec("CashDividend"), StockRatio: c.dec("StockDividendRatio"),
-			SubRatio: c.dec("SubscriptionRatio"), SubPrice: c.dec("SubscriptionPricePerShare")}
+			SubRatio: lenient(x, "SubscriptionRatio"), SubPrice: lenient(x, "SubscriptionPricePerShare")}
 		if c.err != nil {
 			return nil, c.err
 		}

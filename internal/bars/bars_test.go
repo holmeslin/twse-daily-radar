@@ -2,6 +2,7 @@ package bars
 
 import (
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,5 +212,17 @@ func TestParseFinMindValue(t *testing.T) {
 	}
 	if len(ps) != 1 || ps[0].Value != 123456 {
 		t.Fatalf("got %+v", ps)
+	}
+}
+
+// 解析錯誤不帶出欄位值（之後公開 log 不會洩漏原始資料）。
+func TestParseFinMindErrorOmitsValue(t *testing.T) {
+	for _, body := range []string{
+		`{"data":[{"date":"2020-01-02","Trading_Volume":98765.5}]}`,
+		`{"data":[{"date":"2020-13-98765"}]}`,
+	} {
+		if _, err := ParseFinMind([]byte(body)); err == nil || strings.Contains(err.Error(), "98765") {
+			t.Fatalf("err = %v", err)
+		}
 	}
 }
