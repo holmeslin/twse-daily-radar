@@ -6,6 +6,7 @@ package bars
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -22,6 +23,7 @@ type Price struct {
 	Code                           string
 	Open, High, Low, Close, Spread decimal.Decimal
 	Volume                         int64
+	Value                          int64 // 成交金額（元）
 }
 
 // Limit is a day's published limit-up and limit-down price (ex-rights,
@@ -50,6 +52,7 @@ func ParseFinMind(body []byte) ([]Price, error) {
 			Date   string          `json:"date"`
 			Code   string          `json:"stock_id"`
 			Volume int64           `json:"Trading_Volume"`
+			Value  int64           `json:"Trading_money"`
 			Open   decimal.Decimal `json:"open"`
 			High   decimal.Decimal `json:"max"`
 			Low    decimal.Decimal `json:"min"`
@@ -57,16 +60,17 @@ func ParseFinMind(body []byte) ([]Price, error) {
 			Spread decimal.Decimal `json:"spread"`
 		} `json:"data"`
 	}
+	// json 與 time 的錯誤訊息會帶出欄位值，只回固定訊息。
 	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, err
+		return nil, errors.New("TaiwanStockPrice: 回應不是預期的 JSON")
 	}
 	out := make([]Price, 0, len(r.Data))
 	for _, x := range r.Data {
 		dt, err := time.Parse(time.DateOnly, x.Date)
 		if err != nil {
-			return nil, err
+			return nil, errors.New("TaiwanStockPrice: date 不是 YYYY-MM-DD")
 		}
-		out = append(out, Price{Date: dt, Code: x.Code, Open: x.Open, High: x.High, Low: x.Low, Close: x.Close, Spread: x.Spread, Volume: x.Volume})
+		out = append(out, Price{Date: dt, Code: x.Code, Open: x.Open, High: x.High, Low: x.Low, Close: x.Close, Spread: x.Spread, Volume: x.Volume, Value: x.Value})
 	}
 	return out, nil
 }

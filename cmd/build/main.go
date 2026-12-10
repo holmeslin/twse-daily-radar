@@ -16,7 +16,6 @@ import (
 	"fmt"
 	"log"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -24,19 +23,17 @@ import (
 
 	"github.com/holmeslin/twse-daily-radar/internal/backtest"
 	"github.com/holmeslin/twse-daily-radar/internal/bars"
+	"github.com/holmeslin/twse-daily-radar/internal/daily"
 	"github.com/holmeslin/twse-daily-radar/internal/events"
+	"github.com/holmeslin/twse-daily-radar/internal/finmind"
 	"github.com/holmeslin/twse-daily-radar/internal/listing"
-	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
 	"github.com/shopspring/decimal"
 )
 
 const (
-	dsPrice     = "TaiwanStockPrice"
-	dsExRight   = "TaiwanStockDividendResult"
-	dsReduction = "TaiwanStockCapitalReductionReferencePrice"
-	dsDividend  = "TaiwanStockDividend"
-	dsRevenue   = "TaiwanStockMonthRevenue"
-	dsSplit     = "TaiwanStockSplitPrice" // full-market query, stored under id ""
+	dsPrice   = finmind.DatasetPrice
+	dsRevenue = finmind.DatasetRevenue
+	dsSplit   = finmind.DatasetSplit
 )
 
 func main() {
@@ -59,11 +56,11 @@ func main() {
 		}
 	}
 
-	periods, err := loadPeriods(*official, *officialManifest)
+	periods, err := daily.Periods(*official, *officialManifest)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fm, err := loadFinMind(*finmindRaw, *finmindManifest)
+	fm, err := finmind.Latest(*finmindRaw, *finmindManifest, dsSplit)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -100,15 +97,9 @@ func main() {
 		}
 	}
 
-	splits := map[string][]events.Split{}
-	if b, ok := fm[dsSplit][""]; ok {
-		all, err := events.ParseSplit(b)
-		if err != nil {
-			log.Fatalf("%s: %v", dsSplit, err)
-		}
-		for _, x := range all {
-			splits[x.Code] = append(splits[x.Code], x)
-		}
+	splits, err := daily.Splits(fm)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	data := backtest.Data{Days: cal, Delisted: map[string]time.Time{}}
@@ -128,71 +119,14 @@ func main() {
 			missing++
 			continue
 		}
-		var exr []events.ExRight
-		var reds []events.Reduction
-		var acts []backtest.Action
-		if b, ok := fm[dsExRight][code]; ok {
-			if exr, err = events.ParseDividendResult(b); err != nil {
-				log.Fatalf("%s %s: %v", dsExRight, code, err)
-			}
+		h, err := daily.History(code, fm, splits[code], cal)
+		if err != nil {
+			log.Fatal(err)
 		}
-		if b, ok := fm[dsReduction][code]; ok {
-			if reds, err = events.ParseCapitalReduction(b); err != nil {
-				log.Fatalf("%s %s: %v", dsReduction, code, err)
-			}
+		if h.Moved > 0 {
+			counts["event moved to next trading day"] += h.Moved
 		}
-		if b, ok := fm[dsDividend][code]; ok {
-			if acts, err = events.ParseDividend(b); err != nil {
-				log.Fatalf("%s %s: %v", dsDividend, code, err)
-			}
-		}
-		roll := func(day *time.Time) {
-			if t, ok := events.NextTradingDay(cal, *day); ok && !t.Equal(*day) {
-				*day = t
-				counts["event moved to next trading day"]++
-			}
-		}
-		for i := range exr {
-			roll(&exr[i].Date)
-		}
-		for i := range reds {
-			roll(&reds[i].Date)
-		}
-		spl := splits[code]
-		for i := range spl {
-			roll(&spl[i].Date)
-		}
-		for i := range acts {
-			roll(&acts[i].ExDate)
-		}
-		// Ex-days the policy table lacks take their adjustment from the published reference price.
-		policy := map[time.Time]bool{}
-		for _, a := range acts {
-			policy[a.ExDate] = true
-		}
-		filled := map[time.Time]backtest.Action{}
-		for _, x := range exr {
-			if !policy[x.Date] && x.Reference.IsPositive() && !x.Reference.Equal(x.Before) {
-				filled[x.Date] = x.Action()
-			}
-		}
-		pub := map[string]bars.Limit{}
-		for _, x := range exr {
-			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
-		}
-		for _, x := range reds {
-			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
-			acts = append(acts, x.Action())
-		}
-		resume := make([]time.Time, 0, len(reds)+len(spl))
-		for _, x := range reds {
-			resume = append(resume, x.Date)
-		}
-		for _, x := range spl {
-			pub[x.Date.Format(time.DateOnly)] = bars.Limit{Up: x.Up, Down: x.Down}
-			acts = append(acts, x.Action())
-			resume = append(resume, x.Date)
-		}
+		exr, acts, filled, pub, resume := h.ExRights, h.Actions, h.Filled, h.Limits, h.Resume
 		for _, p := range byCode[code] {
 			bs, is := bars.Build(cal, ps, pub, p)
 			if len(bs) == 0 {
@@ -335,62 +269,6 @@ func gapRuns(code string, bs []backtest.Bar, is []bars.Issue, resumeDays []time.
 		i = j
 	}
 	return rows
-}
-
-// loadPeriods reads the latest snapshot of each official list.
-func loadPeriods(root, manifest string) ([]listing.Period, error) {
-	seen, err := rawstore.Seen(manifest)
-	if err != nil {
-		return nil, err
-	}
-	read := func(name, u string) ([]byte, error) {
-		sha, ok := seen[u]
-		if !ok {
-			return nil, fmt.Errorf("%s: no snapshot of %s yet", manifest, u)
-		}
-		return rawstore.Read(root, name, sha)
-	}
-	nl, err := read("twse_newlisting", "https://openapi.twse.com.tw/v1/company/newlisting")
-	if err != nil {
-		return nil, err
-	}
-	dl, err := read("twse_delisted", "https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml")
-	if err != nil {
-		return nil, err
-	}
-	co, err := read("twse_companies", "https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
-	if err != nil {
-		return nil, err
-	}
-	return listing.Periods(nl, dl, co)
-}
-
-// loadFinMind returns the latest body per dataset and stock id.
-func loadFinMind(root, manifest string) (map[string]map[string][]byte, error) {
-	seen, err := rawstore.Seen(manifest)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]map[string][]byte{}
-	for u, sha := range seen {
-		q, err := url.Parse(u)
-		if err != nil {
-			return nil, err
-		}
-		ds, id := q.Query().Get("dataset"), q.Query().Get("data_id")
-		if id == "" && ds != dsSplit {
-			continue // list-type datasets
-		}
-		body, err := rawstore.Read(root, "finmind/"+ds, sha)
-		if err != nil {
-			return nil, err
-		}
-		if out[ds] == nil {
-			out[ds] = map[string][]byte{}
-		}
-		out[ds][id] = body
-	}
-	return out, nil
 }
 
 func writeCSV(path string, rows [][]string) error {

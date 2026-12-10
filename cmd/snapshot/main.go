@@ -57,6 +57,7 @@ const (
 func main() {
 	raw := flag.String("raw", "raw", "root of the private raw store")
 	manifest := flag.String("manifest", "data/manifest.jsonl", "public hash manifest")
+	status := flag.String("status", "raw/status/sources.json", "per-source last-success file in the private store")
 	dryRun := flag.Bool("dry-run", false, "probe only: fetch and validate, store nothing")
 	flag.Parse()
 
@@ -67,19 +68,33 @@ func main() {
 			time.Sleep(spacing)
 		}
 		// 偶發逾時（例如 tpex_daily_close 讀取回應超過 60 秒）重試；存檔依雜湊、重複寫入無害。
-		var err error
+		var (
+			err   error
+			isNew bool
+		)
 		for try := 1; try <= attempts; try++ {
 			if try > 1 {
 				log.Printf("RETRY %s (%d/%d) after: %v", s.name, try, attempts, err)
 				time.Sleep(retryWait)
 			}
-			if err = fetch(client, s.name, s.url, *raw, *manifest, *dryRun); err == nil {
+			if isNew, err = fetch(client, s.name, s.url, *raw, *manifest, *dryRun); err == nil {
 				break
 			}
 		}
 		if err != nil {
 			failed++
 			log.Printf("FAIL %s: %v", s.name, err)
+		}
+		// 重試結束後每個來源記一次；dry-run 什麼都不存。錯誤字串只含狀態碼、大小、雜湊，不含回應內容。
+		if !*dryRun {
+			errMsg := ""
+			if err != nil {
+				errMsg = err.Error()
+			}
+			if serr := rawstore.UpdateStatus(*status, s.name, time.Now(), err == nil, isNew, errMsg); serr != nil {
+				failed++
+				log.Printf("FAIL %s: status: %v", s.name, serr)
+			}
 		}
 	}
 	if failed > 0 {
@@ -88,10 +103,10 @@ func main() {
 	}
 }
 
-func fetch(client *http.Client, name, url, raw, manifest string, dryRun bool) error {
+func fetch(client *http.Client, name, url, raw, manifest string, dryRun bool) (bool, error) {
 	req, err := http.NewRequest(http.MethodGet, url, nil)
 	if err != nil {
-		return err
+		return false, err
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (compatible; research-snapshot/0.1)")
 	req.Header.Set("Accept", "application/json")
@@ -99,31 +114,31 @@ func fetch(client *http.Client, name, url, raw, manifest string, dryRun bool) er
 	start := time.Now()
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return false, err
 	}
 	defer resp.Body.Close()
 	body, err := io.ReadAll(resp.Body)
 	latency := time.Since(start).Round(time.Millisecond)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// Errors below name status, size and hash, never the body.
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("status %d, %d bytes, %v", resp.StatusCode, len(body), latency)
+		return false, fmt.Errorf("status %d, %d bytes, %v", resp.StatusCode, len(body), latency)
 	}
 	rows, err := rawstore.Validate(body)
 	if err != nil {
-		return fmt.Errorf("status 200 but %d bytes are %v (sha256 %s)", len(body), err, rawstore.Hash(body))
+		return false, fmt.Errorf("status 200 but %d bytes are %v (sha256 %s)", len(body), err, rawstore.Hash(body))
 	}
 
-	state := "probe"
+	state, isNew := "probe", false
 	if !dryRun {
-		_, isNew, err := rawstore.Put(raw, manifest, name, url, body, time.Now())
-		if err != nil {
-			return err
+		var err error
+		if _, isNew, err = rawstore.Put(raw, manifest, name, url, body, time.Now()); err != nil {
+			return false, err
 		}
 		state = map[bool]string{true: "new", false: "unchanged"}[isNew]
 	}
 	log.Printf("OK   %-20s %s rows=%d bytes=%d latency=%v sha256=%s", name, state, rows, len(body), latency, rawstore.Hash(body))
-	return nil
+	return isNew, nil
 }

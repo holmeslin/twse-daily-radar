@@ -4,12 +4,11 @@ package official
 
 import (
 	"cmp"
-	"encoding/json"
-	"fmt"
 	"slices"
-	"strconv"
+	"strings"
 	"time"
 
+	"github.com/holmeslin/twse-daily-radar/internal/calendar"
 	"github.com/holmeslin/twse-daily-radar/internal/limits"
 	"github.com/shopspring/decimal"
 )
@@ -26,74 +25,46 @@ type ExRight struct {
 	Match                       bool // |Diff| below one tick
 }
 
-// ExRights pairs one snapshot's notice and limits tables. TWT84U carries no
-// date, only each stock's last trading day; the table's trading day is the
-// weekday after the latest of them (halted stocks keep old dates).
-// shortcut: holidays are not skipped, so the day after a holiday gap finds no
-// notice rows and is left out; add the TWSE holiday schedule if that matters.
+// ExRights 把同一次快照的預告表與漲跌停表配對。表的交易日由 ParseLimits 推定
+// （最新的 LastTradingDay 之後的下一個交易日）。
 //
 // 自算參考價 =（前一日收盤價 − 現金股利）÷（1 + 配股比例）。
 // 現金增資認購不調整參考價：FinMind 2011–2026 年有認購的 714 個除權日，
 // 沒有一筆公告參考價把認購算進去。認購欄位照樣輸出，哪天官方改做法會顯示為不吻合。
 // shortcut: StockDividendRatio is read as new shares per share; confirm the
 // unit on the first stock-dividend row the snapshots capture.
-func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
-	var ns []struct {
-		Date, Code, Exdividend                                                         string
-		StockDividendRatio, SubscriptionRatio, SubscriptionPricePerShare, CashDividend string
-	}
-	var ls []struct{ Code, TodayOpeningRefPrice, PreviousDayPrice, LastTradingDay string }
-	if err := json.Unmarshal(notice, &ns); err != nil {
+func ExRights(notice, limitsTable []byte, h calendar.Holidays) ([]ExRight, error) {
+	today, ls, err := ParseLimits(limitsTable, h)
+	if err != nil {
 		return nil, err
 	}
-	if err := json.Unmarshal(limitsTable, &ls); err != nil {
+	byCode := map[string]LimitRow{}
+	for _, l := range ls {
+		byCode[l.Code] = l
+	}
+	ns, err := decode(notice)
+	if err != nil {
 		return nil, err
-	}
-	if len(ls) == 0 {
-		return nil, fmt.Errorf("empty limits table")
-	}
-	var prev time.Time
-	for _, x := range ls {
-		d, err := roc(x.LastTradingDay)
-		if err != nil {
-			return nil, err
-		}
-		if d.After(prev) {
-			prev = d
-		}
-	}
-	today := prev.AddDate(0, 0, 1)
-	for today.Weekday() == time.Saturday || today.Weekday() == time.Sunday {
-		today = today.AddDate(0, 0, 1)
-	}
-	byCode := map[string]int{}
-	for i, x := range ls {
-		byCode[x.Code] = i
 	}
 
 	var out []ExRight
-	for _, x := range ns {
-		d, err := roc(x.Date)
-		if err != nil {
-			return nil, err
-		}
-		if !d.Equal(today) {
+	// lenient 讀認購欄位：公式不用它們，不是數字時當零，不讓整份預告表失敗。
+	lenient := func(x row, field string) decimal.Decimal {
+		d, _ := decimal.NewFromString(strings.ReplaceAll(strings.TrimSpace(x[field]), ",", ""))
+		return d
+	}
+	for i, x := range ns {
+		// 先比對代號與日期，其他列（代號空白、不在漲跌停表、日期不是今天或讀不出來）不做嚴格解析。
+		l, ok := byCode[strings.TrimSpace(x["Code"])]
+		if d, err := roc(strings.TrimSpace(x["Date"])); !ok || err != nil || !d.Equal(today) {
 			continue
 		}
-		i, ok := byCode[x.Code]
-		if !ok {
-			continue
-		}
-		l := ls[i]
-		r := ExRight{Date: today, Code: x.Code, Kind: x.Exdividend}
-		for _, f := range []struct {
-			dst *decimal.Decimal
-			s   string
-		}{{&r.PrevClose, l.PreviousDayPrice}, {&r.Published, l.TodayOpeningRefPrice}, {&r.Cash, x.CashDividend},
-			{&r.StockRatio, x.StockDividendRatio}, {&r.SubRatio, x.SubscriptionRatio}, {&r.SubPrice, x.SubscriptionPricePerShare}} {
-			if *f.dst, err = num(f.s); err != nil {
-				return nil, fmt.Errorf("%s: %w", x.Code, err)
-			}
+		c := newCols(x, i, "Code")
+		r := ExRight{Date: today, Code: c.code, Kind: c.str("Exdividend"), PrevClose: l.PrevClose, Published: l.Ref,
+			Cash: c.dec("CashDividend"), StockRatio: c.dec("StockDividendRatio"),
+			SubRatio: lenient(x, "SubscriptionRatio"), SubPrice: lenient(x, "SubscriptionPricePerShare")}
+		if c.err != nil {
+			return nil, c.err
 		}
 		one := decimal.NewFromInt(1)
 		r.Own = r.PrevClose.Sub(r.Cash).DivRound(one.Add(r.StockRatio), 4)
@@ -103,24 +74,4 @@ func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
 	}
 	slices.SortFunc(out, func(a, b ExRight) int { return cmp.Compare(a.Code, b.Code) })
 	return out, nil
-}
-
-// num parses a TWSE numeric string; blank means zero.
-func num(s string) (decimal.Decimal, error) {
-	if s == "" {
-		return decimal.Zero, nil
-	}
-	return decimal.NewFromString(s)
-}
-
-// roc parses an ROC date YYYMMDD.
-func roc(s string) (time.Time, error) {
-	if len(s) < 6 {
-		return time.Time{}, fmt.Errorf("bad ROC date %q", s)
-	}
-	y, err := strconv.Atoi(s[:len(s)-4])
-	if err != nil {
-		return time.Time{}, fmt.Errorf("bad ROC date %q", s)
-	}
-	return time.Parse("20060102", strconv.Itoa(y+1911)+s[len(s)-4:])
 }

@@ -3,6 +3,7 @@ package rawstore
 import (
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -105,5 +106,70 @@ func TestPutRecordsAStoredBodyMissingFromTheManifest(t *testing.T) {
 	}
 	if seen, _ := Seen(manifest); seen["u"] != Hash([]byte(`[1]`)) {
 		t.Fatalf("seen = %v, want u recorded", seen)
+	}
+}
+
+func TestAsOf(t *testing.T) {
+	d := func(h, m int) time.Time { return time.Date(2026, 12, 8, h, m, 0, 0, time.UTC) }
+	vs := []Entry{
+		{SHA256: "aaa", FirstSeen: d(10, 0)},
+		{SHA256: "bbb", FirstSeen: d(12, 0)},
+		{SHA256: "ccc", FirstSeen: d(14, 0)},
+	}
+	if _, ok := AsOf(vs, d(9, 59)); ok {
+		t.Fatal("before the first version should report false")
+	}
+	for _, c := range []struct {
+		at   time.Time
+		want string
+	}{{d(10, 0), "aaa"}, {d(12, 0), "bbb"}, {d(13, 59), "bbb"}, {d(23, 0), "ccc"}} {
+		if got, ok := AsOf(vs, c.at); !ok || got.SHA256 != c.want {
+			t.Errorf("AsOf(%v) = %q, %v; want %q", c.at, got.SHA256, ok, c.want)
+		}
+	}
+	if _, ok := AsOf(nil, d(12, 0)); ok {
+		t.Fatal("no versions should report false")
+	}
+}
+
+func TestVersionsFiltersAndSorts(t *testing.T) {
+	dir := t.TempDir()
+	manifest := filepath.Join(dir, "manifest.jsonl")
+	d := func(h int) time.Time { return time.Date(2026, 12, 8, h, 0, 0, 0, time.UTC) }
+	// 兩個來源、順序打亂，附一個空行
+	for _, e := range []Entry{
+		{SHA256: "s3", Source: "src_a", FirstSeen: d(14)},
+		{SHA256: "t1", Source: "src_b", FirstSeen: d(11)},
+		{SHA256: "s1", Source: "src_a", FirstSeen: d(10)},
+		{SHA256: "s2", Source: "src_a", FirstSeen: d(12)},
+	} {
+		if err := Record(manifest, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f, err := os.OpenFile(manifest, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	vs, err := Versions(manifest, "src_a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range vs {
+		got = append(got, e.SHA256)
+	}
+	if strings.Join(got, ",") != "s1,s2,s3" {
+		t.Fatalf("versions = %v, want s1,s2,s3", got)
+	}
+	if _, err := Versions(filepath.Join(dir, "missing.jsonl"), "src_a"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("missing manifest: err = %v, want ErrNotExist", err)
 	}
 }
