@@ -55,7 +55,7 @@ type Exit struct {
 	AvgOK      bool
 }
 
-// avgDays 是均成交金額的窗長。
+// avgDays 是均成交金額的窗長，也是 Check 缺日警示的窗長。
 const avgDays = 20
 
 // Exits 回傳以預期使用日 use 判斷、有出場事件的全部普通股（只含 use 仍上市、且有序列的股票）。
@@ -132,6 +132,7 @@ func limitDown(m daily.Market, code string, s daily.Series) bool {
 		if i < 0 {
 			return false
 		}
+		// shortcut: 以前收當參考價，除權息日的參考價不是前收，會誤判跌停；之後若常缺漲跌停表，改用除權息參考價。
 		_, down = limits.Compute(m.LastDay, s.Close[i], s.Close[i])
 	}
 	return s.Close[n-1].Equal(down)

@@ -122,13 +122,24 @@ func TestRunWritesDatedFile(t *testing.T) {
 }
 
 func TestRunNoHoldings(t *testing.T) {
-	out := filepath.Join(t.TempDir(), "out")
-	var stdout, stderr bytes.Buffer
-	if err := run([]string{"-holdings", filepath.Join(out, "none.csv"), "-out", out}, now, fake(market()), &stdout, &stderr); err != nil {
+	dir := t.TempDir()
+	headerOnly := filepath.Join(dir, "header.csv")
+	if err := os.WriteFile(headerOnly, []byte(header), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(filepath.Join(out, "latest.html")); err != nil {
-		t.Error(err)
+	for _, hp := range []string{filepath.Join(dir, "none.csv"), headerOnly} {
+		out := filepath.Join(dir, "out")
+		var stdout, stderr bytes.Buffer
+		if err := run([]string{"-holdings", hp, "-out", out}, now, fake(market()), &stdout, &stderr); err != nil {
+			t.Fatal(err)
+		}
+		page, err := os.ReadFile(filepath.Join(out, "latest.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(page), "沒有持股資料") {
+			t.Errorf("%s：頁面要顯示「沒有持股資料」", filepath.Base(hp))
+		}
 	}
 }
 
@@ -154,5 +165,19 @@ func TestNoPublicWrites(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestWriteRemovesTmpOnRenameFailure(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "latest.html")
+	// 目標是非空目錄，改名一定失敗。
+	if err := os.MkdirAll(filepath.Join(path, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := write(path, []byte("頁面")); err == nil {
+		t.Fatal("改名失敗要回傳錯誤")
+	}
+	if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
+		t.Errorf(".tmp 沒有移除：%v", err)
 	}
 }

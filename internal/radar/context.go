@@ -39,7 +39,7 @@ func UseDay(now time.Time, h calendar.Holidays) time.Time {
 }
 
 // Check 檢查資料新鮮度與來源狀態。fresh 為真當且僅當最後一天正好是預期使用日的前一個交易日。
-// 警示順序固定：資料過期、休市日、來源（依 Sources 順序）、缺日、漲跌停表。
+// 警示順序固定：資料過期、休市日、來源（依 Sources 順序）、缺日（只算最近 20 個交易日）、漲跌停表。
 func Check(m daily.Market, use time.Time) (fresh bool, warns []Warning) {
 	warn := func(format string, a ...any) { warns = append(warns, Warning{fmt.Sprintf(format, a...)}) }
 
@@ -62,8 +62,19 @@ func Check(m daily.Market, use time.Time) (fresh bool, warns []Warning) {
 			warn("來源 %s：最後成功 %s", SourceNames[s], st.LastSuccess.In(Taipei).Format("2006-01-02 15:04"))
 		}
 	}
-	if len(m.Gaps) > 0 {
-		warn("缺日 %d 天", len(m.Gaps))
+	// 只算最後 avgDays 個交易日內的缺日（與均成交金額同一個窗）；更早的缺日只列在頁尾。
+	from := m.LastDay
+	for range avgDays - 1 {
+		from = m.Holidays.Prev(from)
+	}
+	recent := 0
+	for _, g := range m.Gaps {
+		if !g.Before(from) && !g.After(m.LastDay) {
+			recent++
+		}
+	}
+	if recent > 0 {
+		warn("缺日 %d 天", recent)
 	}
 	if m.SkippedLimits > 0 {
 		warn("漲跌停表有 %d 個版本解析失敗", m.SkippedLimits)

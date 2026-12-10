@@ -75,6 +75,8 @@ func run(args []string, now time.Time, load func(rawRoot, officialManifest, finm
 		p.NoHoldings, holdErr = true, nil
 	case holdErr != nil:
 		p.HoldingsErr = true
+	case len(hs) == 0: // 空檔或只有表頭
+		p.NoHoldings = true
 	default:
 		p.Holdings = radar.Classify(hs, m, use, fresh, stale, exits, nil)
 	}
@@ -117,5 +119,9 @@ func write(path string, b []byte) error {
 	if err := os.WriteFile(tmp, b, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, path)
+	if err := os.Rename(tmp, path); err != nil {
+		os.Remove(tmp)
+		return err
+	}
+	return nil
 }

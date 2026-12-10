@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/holmeslin/twse-daily-radar/internal/daily"
+	"github.com/holmeslin/twse-daily-radar/internal/listing"
 	"github.com/shopspring/decimal"
 )
 
@@ -27,12 +28,13 @@ type Holding struct {
 var holdingsHeader = []string{"code", "shares", "first_buy_date", "avg_cost", "rule"}
 
 // ParseHoldings 讀 holdings.csv。任何一列有錯就整份拒絕；錯誤訊息只寫列號與欄位名稱，不寫欄位值。
+// 列號是檔案的實際行號，空白行也算在內。
 func ParseHoldings(r io.Reader) ([]Holding, error) {
 	cr := csv.NewReader(r)
 	cr.FieldsPerRecord = -1
 	var out []Holding
 	seen := map[string]int{}
-	for n := 1; ; n++ {
+	for first := true; ; first = false {
 		rec, err := cr.Read()
 		if err == io.EOF {
 			return out, nil
@@ -40,17 +42,18 @@ func ParseHoldings(r io.Reader) ([]Holding, error) {
 		if err != nil {
 			var pe *csv.ParseError
 			if errors.As(err, &pe) {
-				n = pe.StartLine
+				return nil, fmt.Errorf("holdings.csv 第 %d 列：CSV 格式錯誤", pe.StartLine)
 			}
-			return nil, fmt.Errorf("holdings.csv 第 %d 列：CSV 格式錯誤", n)
+			return nil, errors.New("holdings.csv：讀取失敗")
 		}
+		n, _ := cr.FieldPos(0)
 		for i := range rec {
 			rec[i] = strings.TrimSpace(rec[i])
 		}
-		if n == 1 {
+		if first {
 			rec[0] = strings.TrimPrefix(rec[0], "\ufeff") // Excel 存檔會加 BOM
 			if !slices.Equal(rec, holdingsHeader) {
-				return nil, fmt.Errorf("holdings.csv 第 1 列：表頭應為 %s", strings.Join(holdingsHeader, ","))
+				return nil, fmt.Errorf("holdings.csv 第 %d 列：表頭應為 %s", n, strings.Join(holdingsHeader, ","))
 			}
 			continue
 		}
@@ -124,6 +127,10 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 	for _, e := range exits {
 		exitBy[e.Code] = e
 	}
+	periods := map[string][]listing.Period{}
+	for _, p := range m.Periods {
+		periods[p.Code] = append(periods[p.Code], p)
+	}
 	out := make([]HoldingRow, 0, len(hs))
 	for _, h := range hs {
 		r := HoldingRow{Holding: h, Name: m.Names[h.Code], Days: max(0, len(m.Holidays.Between(h.FirstBuy, use))-1)}
@@ -136,7 +143,8 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 			r.PnLOK = true
 		}
 		r.Notes = notes(s, h.FirstBuy, use)
-		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), m.LastDay, use, fresh, staleSources, exitBy[h.Code], slices.Contains(entries, h.Code))
+		_, listed := listing.On(periods[h.Code], use)
+		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), listed, m.LastDay, use, fresh, staleSources, exitBy[h.Code], slices.Contains(entries, h.Code))
 		out = append(out, r)
 	}
 	rank := [...]int{Unknown: 3, Sell: 0, Add: 1, Hold: 2}
@@ -146,12 +154,14 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 	return out
 }
 
-func classify(h Holding, s daily.Series, days int, covered bool, lastDay, use time.Time, fresh bool, staleSources []string, e Exit, entry bool) (State, []string) {
+func classify(h Holding, s daily.Series, days int, covered, listed bool, lastDay, use time.Time, fresh bool, staleSources []string, e Exit, entry bool) (State, []string) {
 	var unknown []string
 	n := len(s.Dates)
 	switch {
 	case !covered:
 		unknown = append(unknown, "不在涵蓋範圍")
+	case !listed: // 與 Exits 同一規則：預期使用日不在上市期間就不檢查出場事件
+		unknown = append(unknown, "預期使用日不在上市期間")
 	case n == 0 || !s.Dates[n-1].Equal(lastDay) || s.Partial[n-1]:
 		unknown = append(unknown, "最新一天缺資料")
 	case slices.ContainsFunc(s.Untrusted, lastDay.Equal):
@@ -163,14 +173,18 @@ func classify(h Holding, s daily.Series, days int, covered bool, lastDay, use ti
 	if !fresh {
 		unknown = append(unknown, "資料過期")
 	}
+	var kinds []string
+	for _, k := range e.Kinds {
+		kinds = append(kinds, k.String())
+	}
 	if len(unknown) > 0 {
+		if len(kinds) > 0 { // 無法判斷仍要讓人看到出場事件
+			unknown = append(unknown, "另有出場事件："+strings.Join(kinds, "、"))
+		}
 		return Unknown, unknown
 	}
 
-	var sell []string
-	for _, k := range e.Kinds {
-		sell = append(sell, k.String())
-	}
+	sell := kinds
 	if (h.Rule == "C1" || h.Rule == "C3") && days >= MaxHoldDays {
 		sell = append(sell, fmt.Sprintf("持有達 %d 個交易日 · 未驗證", MaxHoldDays))
 	}
@@ -184,7 +198,7 @@ func classify(h Holding, s daily.Series, days int, covered bool, lastDay, use ti
 	if len(staleSources) > 0 {
 		return Unknown, []string{"來源 " + strings.Join(staleSources, "、") + " 不新鮮，出場檢查不完整"}
 	}
-	if entry && decimal.NewFromInt(h.Shares+1000).Mul(s.Close[n-1]).LessThanOrEqual(addCap) {
+	if entry && s.Close[n-1].IsPositive() && decimal.NewFromInt(h.Shares+1000).Mul(s.Close[n-1]).LessThanOrEqual(addCap) {
 		return Add, nil
 	}
 	return Hold, nil

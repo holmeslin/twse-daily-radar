@@ -47,7 +47,7 @@ th:last-child, td:last-child { padding-right: 0; }
 tr:last-child td { border-bottom: 0; }
 .num { text-align: right; }
 .grow { width: 100%; white-space: normal; }
-.pct { display: block; color: var(--muted); font-size: 12px; }
+.pct, .sub { display: block; color: var(--muted); font-size: 12px; }
 .up { color: var(--up); }
 .down { color: var(--down); }
 .none, .note { color: var(--muted); }
@@ -92,7 +92,7 @@ footer p { margin-top: 12px; }
 <div class="scroll"><table>
 <thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col">規則</th><th scope="col" class="num">損益</th><th scope="col" class="grow">原因</th></tr></thead>
 {{- range .Sell}}
-<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}<td>{{join .Reasons "、"}}</td></tr>
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}<td>{{join .Reasons "、"}}{{with .Notes}}<span class="sub">{{join . "、"}}</span>{{end}}</td></tr>
 {{- end}}
 </table></div>
 {{- else}}

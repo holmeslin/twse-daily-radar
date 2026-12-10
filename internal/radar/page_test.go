@@ -37,7 +37,7 @@ func samplePage() Page {
 		},
 		Warnings: []Warning{{"來源 暫停交易：最後成功 2026-12-08 21:00"}, {"缺日 2 天"}},
 		Holdings: []HoldingRow{
-			{Holding: Holding{Code: "9001", Rule: "C3"}, Name: "甲", State: Sell, Reasons: []string{"處置", "前日跌停"}, PnL: dec("-12345.6"), PnLPct: dec("-0.0834"), PnLOK: true},
+			{Holding: Holding{Code: "9001", Rule: "C3"}, Name: "甲", State: Sell, Reasons: []string{"處置", "前日跌停"}, Notes: []string{"股數可能需要更新"}, PnL: dec("-12345.6"), PnLPct: dec("-0.0834"), PnLOK: true},
 			{Holding: Holding{Code: "9002", Rule: "C1"}, Name: "乙", State: Add, PnL: dec("2000"), PnLPct: dec("0.02"), PnLOK: true},
 			{Holding: Holding{Code: "9003", Rule: "其他"}, Name: "丙", State: Hold, Days: 12, Notes: []string{"今天除權息"}, PnL: dec("1234567"), PnLPct: dec("0.125"), PnLOK: true},
 			{Holding: Holding{Code: "9004", Rule: "其他"}, Name: "丁", State: Unknown, Reasons: []string{"最新一天缺資料"}},

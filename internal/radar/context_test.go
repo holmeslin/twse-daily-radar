@@ -164,3 +164,16 @@ func TestCheckHolidayYearGapsAndSkippedLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckGapsOnlyRecent(t *testing.T) {
+	m, use := okMarket(t)
+	m.Gaps = []time.Time{ymd("2026-11-02")} // 早於最後 20 個交易日
+	if _, ws := Check(m, use); len(ws) != 0 {
+		t.Errorf("舊缺日不該警示：%q", joined(ws))
+	}
+	// 最後一天 2026-12-24 往回第 20 個交易日是 2026-11-27。
+	m.Gaps = []time.Time{ymd("2026-11-02"), ymd("2026-11-26"), ymd("2026-11-27"), ymd("2026-12-23")}
+	if _, ws := Check(m, use); joined(ws) != "缺日 2 天\n" {
+		t.Errorf("warns = %q，要只算最近 20 個交易日內的 2 天", joined(ws))
+	}
+}
