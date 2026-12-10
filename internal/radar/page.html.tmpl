@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>盤前雷達 {{date .Use}}</title>
+<style>
+:root {
+  --bg: #f7f7f6; --surface: #ffffff; --text: #1d1d1f; --muted: #6e6e73; --line: #e3e3e1;
+  --accent-bg: #fbeee0; --accent-text: #7a3b00;
+  --up: #c62828; --down: #1b7a3a;
+  --radius: 8px; --radius-inner: 4px;
+}
+* { box-sizing: border-box; }
+html { background: var(--bg); color: var(--text); }
+body {
+  margin: 0; padding: 32px 24px 48px;
+  font: 15px/1.6 "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+  font-variant-numeric: tabular-nums; line-break: strict;
+}
+main { max-width: 1120px; margin: 0 auto; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); }
+main > * { padding: 24px 28px; }
+main > * + * { border-top: 1px solid var(--line); }
+h1, h2, h3, p, ul { margin: 0; }
+h1 { font-size: 20px; font-weight: 600; }
+h2 { font-size: 16px; font-weight: 600; margin-bottom: 12px; }
+h3 { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 24px; }
+header dl { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; }
+header dl div { display: flex; gap: 8px; }
+header dt { color: var(--muted); }
+header dd { margin: 0; }
+.sources { flex-basis: 100%; color: var(--muted); font-size: 13px; }
+.sources .fail { color: var(--text); font-weight: 600; }
+.warn { list-style: none; background: var(--accent-bg); color: var(--accent-text); }
+.warn[hidden] { display: none; }
+main > .warn { padding: 12px 28px; }
+.tag { display: inline-block; margin-left: 8px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--radius-inner); color: var(--muted); font-size: 12px; font-weight: 400; line-height: 20px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; }
+.pair > * { min-width: 0; }
+.stack > * + * { margin-top: 24px; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { color: var(--muted); font-weight: 400; text-align: left; }
+th, td { padding: 4px 16px 4px 0; border-bottom: 1px solid var(--line); vertical-align: top; white-space: nowrap; }
+th:last-child, td:last-child { padding-right: 0; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; }
+.grow { width: 100%; white-space: normal; }
+.pct, .sub { display: block; color: var(--muted); font-size: 12px; }
+.up { color: var(--up); }
+.down { color: var(--down); }
+.none, .note { color: var(--muted); }
+.note { margin-top: 8px; font-size: 13px; }
+footer { color: var(--muted); font-size: 13px; }
+footer dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
+footer dd { margin: 0; }
+footer p { margin-top: 12px; }
+@media (max-width: 720px) {
+  body { padding: 16px 12px 32px; }
+  main > * { padding: 20px 16px; }
+  main > .warn { padding: 12px 16px; }
+  .pair { grid-template-columns: 1fr; gap: 24px; }
+  footer dl { grid-template-columns: 1fr; gap: 0; }
+  footer dd + dt { margin-top: 8px; }
+}
+</style>
+</head>
+<body data-use="{{date .Use}}" data-day="{{date .DataDay}}">
+<main>
+<header>
+<h1>盤前雷達</h1>
+<dl>
+<div><dt>預期使用日</dt><dd>{{date .Use}}</dd></div>
+<div><dt>資料日期</dt><dd>{{date .DataDay}}</dd></div>
+</dl>
+<p class="sources">{{range $i, $s := .Sources}}{{if $i}} · {{end}}{{if $s.OK}}{{source $s.Name}}{{else}}<span class="fail">{{source $s.Name}} 失敗</span>{{end}}{{end}}</p>
+</header>
+<ul id="warn" class="warn" role="alert"{{if not .Warnings}} hidden{{end}}>{{range .Warnings}}<li>{{.Text}}</li>{{end}}</ul>
+<section>
+<h2>我的持股</h2>
+{{- if .HoldingsErr}}
+<p class="none">持股檔有錯誤，詳見 radar/run.log</p>
+{{- else if .NoHoldings}}
+<p class="none">沒有持股資料</p>
+{{- else}}
+<div id="holdings-table" class="stack">
+<div class="pair">
+<div>
+<h3>建議賣出</h3>
+{{- if .Sell}}
+<div class="scroll"><table>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col">規則</th><th scope="col" class="num">損益</th><th scope="col" class="grow">原因</th></tr></thead>
+{{- range .Sell}}
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}<td>{{join .Reasons "、"}}{{with .Notes}}<span class="sub">{{join . "、"}}</span>{{end}}</td></tr>
+{{- end}}
+</table></div>
+{{- else}}
+<p class="none">無</p>
+{{- end}}
+</div>
+<div>
+<h3>建議加買<span class="tag">未驗證</span></h3>
+{{- if .Add}}
+<div class="scroll"><table>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">損益</th></tr></thead>
+{{- range .Add}}
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}</tr>
+{{- end}}
+</table></div>
+{{- else}}
+<p class="none">無</p>
+{{- end}}
+</div>
+</div>
+<div>
+<h3>續抱</h3>
+{{- if .Hold}}
+<div class="scroll"><table>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col">規則</th><th scope="col" class="num">持有天數</th><th scope="col" class="num">損益</th><th scope="col" class="grow">備註</th></tr></thead>
+{{- range .Hold}}
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td><td class="num">{{.Days}}</td>{{template "pnl" .}}<td>{{join .Notes "、"}}</td></tr>
+{{- end}}
+</table></div>
+{{- else}}
+<p class="none">無</p>
+{{- end}}
+</div>
+<div>
+<h3>無法判斷</h3>
+{{- if .Unknown}}
+<div class="scroll"><table>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">原因</th></tr></thead>
+{{- range .Unknown}}
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{join .Reasons "、"}}</td></tr>
+{{- end}}
+</table></div>
+{{- else}}
+<p class="none">無</p>
+{{- end}}
+</div>
+</div>
+{{- end}}
+</section>
+<section class="pair">
+<div>
+<h2>全市場進場 {{.Shown}} 檔<span class="tag">未驗證</span></h2>
+<p class="none">C3 在第三段實作，C1 在第四段實作 · C2：缺資料</p>
+</div>
+<div>
+<h2>全市場出場 {{.Shown}} 檔</h2>
+{{- if .ShownExits}}
+<div class="scroll"><table id="exits">
+<thead><tr><th scope="col" class="num">#</th><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">事件</th><th scope="col" class="num">20 日均成交金額（百萬元）</th></tr></thead>
+{{- range $i, $e := .ShownExits}}
+<tr><td class="num">{{inc $i}}</td><td>{{$e.Code}}</td><td>{{$e.Name}}</td><td>{{kinds $e.Kinds}}</td><td class="num">{{millions $e.AvgValue $e.AvgOK}}</td></tr>
+{{- end}}
+</table></div>
+<p class="note">共 {{.ExitTotal}} 檔有事件，顯示前 {{len .ShownExits}} 檔</p>
+{{- else}}
+<p class="none">無</p>
+{{- end}}
+</div>
+</section>
+<footer>
+<dl>
+<dt>暫定參數</dt><dd>持有上限 {{.MaxHoldDays}} 個交易日</dd>
+<dt>缺日</dt><dd>{{if .Gaps}}{{dates .Gaps}}{{else}}無{{end}}</dd>
+<dt>與正式規則的差異</dt><dd>每日重排，不是月頻調整；損益不含股利</dd>
+<dt>資料來源</dt><dd>臺灣證券交易所 OpenAPI、FinMind</dd>
+</dl>
+<p>設計依 unslop（heydamir/unslop，CC BY 4.0）</p>
+</footer>
+</main>
+<script>
+(function () {
+  var use = document.body.dataset.use, day = document.body.dataset.day, p = {};
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
+  }).formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  var today = p.year + '-' + p.month + '-' + p.day;
+  if (today > use || (today === use && Number(p.hour) >= 15)) {
+    var w = document.getElementById('warn'), li = document.createElement('li');
+    li.textContent = '資料過期：這份頁面是給 ' + use + ' 用的，資料日期 ' + day;
+    w.insertBefore(li, w.firstChild);
+    w.hidden = false;
+  }
+})();
+</script>
+</body>
+</html>
+{{define "pnl"}}<td class="num">{{if .PnLOK}}<span{{with tone .PnL}} class="{{.}}"{{end}}>{{money .PnL}}</span><span class="pct">{{pct .PnLPct}}</span>{{else}}—{{end}}</td>{{end}}

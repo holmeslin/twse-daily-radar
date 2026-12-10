@@ -20,7 +20,7 @@ func at(date string, hour, min int) time.Time {
 func sdaBody(roc string, pairs ...string) []byte {
 	var rows []string
 	for i := 0; i < len(pairs); i += 2 {
-		rows = append(rows, fmt.Sprintf(`{"Date":%q,"Code":%q,"TradeVolume":"100","TradeValue":"1000","OpeningPrice":"10","HighestPrice":"11","LowestPrice":"9","ClosingPrice":%q,"Change":"0"}`, roc, pairs[i], pairs[i+1]))
+		rows = append(rows, fmt.Sprintf(`{"Date":%q,"Code":%q,"Name":"虛構%s","TradeVolume":"100","TradeValue":"1000","OpeningPrice":"10","HighestPrice":"11","LowestPrice":"9","ClosingPrice":%q,"Change":"0"}`, roc, pairs[i], pairs[i], pairs[i+1]))
 	}
 	return []byte("[" + strings.Join(rows, ",") + "]")
 }

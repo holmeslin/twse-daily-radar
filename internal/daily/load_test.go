@@ -10,6 +10,7 @@ import (
 
 	"github.com/holmeslin/twse-daily-radar/internal/finmind"
 	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
+	"github.com/shopspring/decimal"
 )
 
 // 測試資料一律手寫，代號與數值為虛構。9001 收盤固定 50、9002 固定 20，
@@ -65,7 +66,7 @@ func (f fixture) snapshot(date, prev string, ref ...string) {
 		if code == "9001" && len(ref) > 0 {
 			r = ref[0]
 		}
-		sda = append(sda, fmt.Sprintf(`{"Date":%q,"Code":%q,"TradeVolume":"100","TradeValue":"1000","OpeningPrice":%q,"HighestPrice":%q,"LowestPrice":%q,"ClosingPrice":%q,"Change":"0"}`, roc(d), code, c, c, c, c))
+		sda = append(sda, fmt.Sprintf(`{"Date":%q,"Code":%q,"Name":%q,"TradeVolume":"100","TradeValue":"1000","OpeningPrice":%q,"HighestPrice":%q,"LowestPrice":%q,"ClosingPrice":%q,"Change":"0"}`, roc(d), code, code+"於"+date, c, c, c, c))
 		lim = append(lim, fmt.Sprintf(`{"Code":%q,"TodayLimitUp":"99","TodayLimitDown":"1","TodayOpeningRefPrice":%q,"PreviousDayPrice":%q,"LastTradingDay":%q}`, code, r, c, roc(p)))
 		mar = append(mar, fmt.Sprintf(`{"股票代號":%q,"融券前日餘額":"3","融券今日餘額":"3"}`, code))
 	}
@@ -135,6 +136,34 @@ func TestLoadFromFixtureStore(t *testing.T) {
 	}
 	if !m.Status[srcDayAll].LastSuccess.Equal(at("2026-12-18", 14, 0)) {
 		t.Fatalf("Status=%v", m.Status)
+	}
+	// 名稱與漲跌停表都取最後一天（12-18）那一份。
+	if m.Names["9001"] != "9001於2026-12-18" || m.Names["9002"] != "9002於2026-12-18" {
+		t.Fatalf("Names=%v", m.Names)
+	}
+	if l, ok := m.LastLimits["9001"]; !ok || !l.Down.Equal(decimal.NewFromInt(1)) || !l.Up.Equal(decimal.NewFromInt(99)) {
+		t.Fatalf("LastLimits=%v", m.LastLimits)
+	}
+	if len(m.Periods) != 2 {
+		t.Fatalf("Periods=%v", m.Periods)
+	}
+}
+
+// 最後一天沒有漲跌停表（只有日成交）：LastLimits 為 nil，不拿前一天的表代替。
+func TestLoadNoLimitsOnLastDay(t *testing.T) {
+	f := newFixture(t)
+	f.hist("9001", "2026-12-14", "2026-12-15", "2026-12-16")
+	f.hist("9002", "2026-12-14", "2026-12-15", "2026-12-16")
+	f.snapshot("2026-12-17", "2026-12-16")
+	f.openapi(srcDayAll, string(sdaBody(roc(day("2026-12-18")), "9001", "50", "9002", "20")), at("2026-12-18", 14, 0))
+	f.lists(at("2026-12-18", 14, 3))
+
+	m := f.load()
+	if !m.LastDay.Equal(day("2026-12-18")) || m.LastLimits != nil {
+		t.Fatalf("LastDay=%v LastLimits=%v", m.LastDay, m.LastLimits)
+	}
+	if m.Names["9001"] != "虛構9001" {
+		t.Fatalf("Names=%v", m.Names)
 	}
 }
 

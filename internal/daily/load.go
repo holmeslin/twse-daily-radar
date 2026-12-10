@@ -42,6 +42,12 @@ type Market struct {
 	Disposals []official.Disposal
 	Altered   []string
 	Holidays  calendar.Holidays
+	// Names 是 LastDay 那份日成交的代號對名稱。
+	Names map[string]string
+	// LastLimits 是 LastDay 當天的漲跌停表；那天沒有表（或解析失敗被略過）時為 nil。
+	LastLimits map[string]official.LimitRow
+	// Periods 是各檔的上市期間。
+	Periods []listing.Period
 	// SkippedLimits 是解析失敗而略過的漲跌停表版本數。
 	SkippedLimits int
 }
@@ -121,7 +127,13 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 	if err != nil {
 		return m, err
 	}
-	m.LastDay = days[len(days)-1].Date
+	// 只有缺日才會補 Partial 的 Day，而缺日一定早於最後一個有日成交的日子，所以最後一筆有 Rows 與 Limits。
+	last := days[len(days)-1]
+	m.LastDay, m.LastLimits = last.Date, last.Limits
+	m.Names = make(map[string]string, len(last.Rows))
+	for code, r := range last.Rows {
+		m.Names[code] = r.Name
+	}
 	traded := map[time.Time]bool{} // 有日成交快照的日子
 	for _, d := range days {
 		if !d.Partial {
@@ -133,6 +145,7 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 	if err != nil {
 		return m, err
 	}
+	m.Periods = periods
 	byCode := map[string][]listing.Period{}
 	for _, p := range periods {
 		byCode[p.Code] = append(byCode[p.Code], p)

@@ -17,7 +17,7 @@ import (
 
 // DayRow 是 STOCK_DAY_ALL 的一列。沒有成交的價格欄解析成零。
 type DayRow struct {
-	Code                           string
+	Code, Name                     string
 	Open, High, Low, Close, Change decimal.Decimal
 	Volume, Value                  int64
 }
@@ -170,7 +170,7 @@ func ParseStockDayAll(body []byte) (time.Time, []DayRow, error) {
 		} else if !d.Equal(day) {
 			c.fail("Date", "與其他列不一致")
 		}
-		return DayRow{Code: c.code,
+		return DayRow{Code: c.code, Name: c.str("Name"),
 			Open: c.dec("OpeningPrice"), High: c.dec("HighestPrice"), Low: c.dec("LowestPrice"),
 			Close: c.dec("ClosingPrice"), Change: c.dec("Change"),
 			Volume: c.int("TradeVolume"), Value: c.int("TradeValue")}
