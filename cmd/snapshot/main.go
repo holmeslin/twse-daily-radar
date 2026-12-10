@@ -48,6 +48,12 @@ var sources = []struct{ name, url string }{
 // Community reports put the TWSE limit near 3 requests per 5 s; stay well under.
 const spacing = 3 * time.Second
 
+// 每個來源最多抓 3 次，失敗後等 30 秒再試。
+const (
+	attempts  = 3
+	retryWait = 30 * time.Second
+)
+
 func main() {
 	raw := flag.String("raw", "raw", "root of the private raw store")
 	manifest := flag.String("manifest", "data/manifest.jsonl", "public hash manifest")
@@ -60,7 +66,18 @@ func main() {
 		if i > 0 {
 			time.Sleep(spacing)
 		}
-		if err := fetch(client, s.name, s.url, *raw, *manifest, *dryRun); err != nil {
+		// 偶發逾時（例如 tpex_daily_close 讀取回應超過 60 秒）重試；存檔依雜湊、重複寫入無害。
+		var err error
+		for try := 1; try <= attempts; try++ {
+			if try > 1 {
+				log.Printf("RETRY %s (%d/%d) after: %v", s.name, try, attempts, err)
+				time.Sleep(retryWait)
+			}
+			if err = fetch(client, s.name, s.url, *raw, *manifest, *dryRun); err == nil {
+				break
+			}
+		}
+		if err != nil {
 			failed++
 			log.Printf("FAIL %s: %v", s.name, err)
 		}
