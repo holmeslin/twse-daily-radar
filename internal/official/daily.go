@@ -240,3 +240,14 @@ func ParsePunish(body []byte) ([]Disposal, error) {
 func ParseAltered(body []byte) ([]string, error) {
 	return parse(body, "Code", func(c *cols) string { return c.code })
 }
+
+// NoticeRow 是 TWT48U_ALL（除權息預告表）的一列，只取代號與除權息日。
+type NoticeRow struct {
+	Code string
+	Date time.Time
+}
+
+// ParseNotice 解析 TWT48U_ALL，只讀 Code 與 Date。
+func ParseNotice(body []byte) ([]NoticeRow, error) {
+	return parse(body, "Code", func(c *cols) NoticeRow { return NoticeRow{Code: c.code, Date: c.date("Date")} })
+}

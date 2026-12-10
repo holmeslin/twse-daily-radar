@@ -1,0 +1,253 @@
+package daily
+
+import (
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"time"
+
+	"github.com/holmeslin/twse-daily-radar/internal/backtest"
+	"github.com/holmeslin/twse-daily-radar/internal/bars"
+	"github.com/holmeslin/twse-daily-radar/internal/calendar"
+	"github.com/holmeslin/twse-daily-radar/internal/events"
+	fm "github.com/holmeslin/twse-daily-radar/internal/finmind"
+	"github.com/holmeslin/twse-daily-radar/internal/listing"
+	"github.com/holmeslin/twse-daily-radar/internal/official"
+	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
+)
+
+// 只取最新一版的來源，以及上市清單三個來源的網址（Periods 依網址取最新一版）。
+const (
+	srcHalt    = "twse_halt"
+	srcPunish  = "twse_punish"
+	srcAltered = "twse_altered_trading"
+	srcNotice  = "twse_exdiv_notice"
+
+	urlNewlisting = "https://openapi.twse.com.tw/v1/company/newlisting"
+	urlDelisted   = "https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml"
+	urlCompanies  = "https://openapi.twse.com.tw/v1/opendata/t187ap03_L"
+)
+
+// Market 是盤前雷達一次需要的全部逐日資料。
+type Market struct {
+	Series    map[string]Series // 在 LastDay 仍上市的股票
+	Gaps      []time.Time       // FinMind 最後一天之後、LastDay 之前沒有日成交的交易日
+	LastDay   time.Time         // 最後一個有日成交的交易日
+	Status    map[string]rawstore.SourceStatus
+	Halts     []official.Halt // 以下三項取各來源的最新一版
+	Disposals []official.Disposal
+	Altered   []string
+	Holidays  calendar.Holidays
+}
+
+// Load 從私有庫一次載入盤前雷達需要的資料。rawRoot 底下 openapi/ 是每日快照，
+// finmind/ 是 FinMind 回填；休市日檔與狀態檔不存在時分別視為只扣週末、沒有狀態。
+//
+// 每一檔的序列由 FinMind 歷史（取到該檔最後一天）接上每日快照。缺日包含 Collect 的缺日，
+// 以及該檔 FinMind 最後一天到第一個快照日之間的交易日：FinMind 各檔擷取時間不同，
+// 也可能是長期停牌，兩者分不出來，一律當缺日，第一個快照日列為不可信。
+// FinMind 股利政策裡除權息日晚於該檔最後一天的公司行動捨棄，前向段改由偵測處理，避免調整兩次。
+func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath string) (Market, error) {
+	var m Market
+	h, err := calendar.Load(holidaysPath)
+	if err != nil {
+		return m, err
+	}
+	m.Holidays = h
+	if m.Status, err = rawstore.ReadStatus(statusPath); err != nil {
+		return m, err
+	}
+
+	root := filepath.Join(rawRoot, "openapi")
+	read := func(source string) ([]Snapshot, error) {
+		vs, err := rawstore.Versions(officialManifest, source)
+		if err != nil {
+			return nil, err
+		}
+		ss := make([]Snapshot, 0, len(vs))
+		for _, v := range vs {
+			b, err := rawstore.Read(root, source, v.SHA256)
+			if err != nil {
+				return nil, err
+			}
+			ss = append(ss, Snapshot{source, v.FirstSeen, b})
+		}
+		return ss, nil
+	}
+
+	data, err := fm.Latest(rawRoot, finmindManifest, fm.DatasetSplit)
+	if err != nil {
+		return m, err
+	}
+	// 事件順延用的交易日曆：FinMind 價格出現過的日子（休市日檔只涵蓋近年）。
+	prices := map[string][]bars.Price{}
+	calSet := map[time.Time]bool{}
+	for code, b := range data[fm.DatasetPrice] {
+		ps, err := bars.ParseFinMind(b)
+		if err != nil {
+			return m, fmt.Errorf("%s %s: %w", fm.DatasetPrice, code, err)
+		}
+		prices[code] = ps
+		for _, p := range ps {
+			calSet[p.Date] = true
+		}
+	}
+	if len(calSet) == 0 {
+		return m, fmt.Errorf("%s：沒有 FinMind 價格資料", finmindManifest)
+	}
+	cal := slices.SortedFunc(maps.Keys(calSet), time.Time.Compare)
+
+	days, gaps, err := Collect(read, h, h.Next(cal[len(cal)-1]))
+	if err != nil {
+		return m, err
+	}
+	if len(days) == 0 {
+		return m, fmt.Errorf("%s：沒有日成交快照", officialManifest)
+	}
+	m.Gaps, m.LastDay = gaps, days[len(days)-1].Date
+	first := days[0].Date
+
+	periods, err := Periods(root, officialManifest)
+	if err != nil {
+		return m, err
+	}
+	byCode := map[string][]listing.Period{}
+	for _, p := range periods {
+		byCode[p.Code] = append(byCode[p.Code], p)
+	}
+	splits, err := Splits(data)
+	if err != nil {
+		return m, err
+	}
+
+	notices, err := read(srcNotice)
+	if err != nil {
+		return m, err
+	}
+	noticed := map[string]bool{}
+	for _, s := range notices {
+		rows, err := official.ParseNotice(s.Body)
+		if err != nil {
+			return m, fmt.Errorf("解析 %s（%s 擷取）：%w", srcNotice, s.FirstSeen.Format(time.DateOnly), err)
+		}
+		for _, r := range rows {
+			noticed[r.Code+r.Date.Format(time.DateOnly)] = true
+		}
+	}
+	isNoticed := func(code string, d time.Time) bool { return noticed[code+d.Format(time.DateOnly)] }
+
+	m.Series = map[string]Series{}
+	for code, ps := range byCode {
+		if _, ok := listing.On(ps, m.LastDay); !ok {
+			continue
+		}
+		// 沒有 FinMind 歷史（回填之後才上市，或回應沒有資料列）時，序列只有前向段。
+		var hist []bars.Price
+		var acts []backtest.Action
+		var short map[time.Time]int64
+		if len(prices[code]) > 0 {
+			hh, err := History(code, data, splits[code], cal)
+			if err != nil {
+				return m, err
+			}
+			hist = hh.Prices
+			last := hist[len(hist)-1].Date
+			acts = slices.DeleteFunc(hh.AllActions(), func(a backtest.Action) bool { return a.ExDate.After(last) })
+			if b, ok := data[fm.DatasetShort][code]; ok {
+				if short, err = ParseFinMindShort(b); err != nil {
+					return m, fmt.Errorf("%s %s: %w", fm.DatasetShort, code, err)
+				}
+			}
+		}
+		g := gaps
+		if len(hist) > 0 {
+			if last := hist[len(hist)-1].Date; last.Before(first) {
+				g = slices.Concat(h.Between(h.Next(last), h.Prev(first)), gaps)
+				slices.SortFunc(g, time.Time.Compare)
+				g = slices.CompactFunc(g, time.Time.Equal)
+			}
+		}
+		s, err := Splice(code, hist, acts, short, days, g, isNoticed)
+		if err != nil {
+			return m, err
+		}
+		m.Series[code] = s
+	}
+
+	// 暫停交易、處置、變更交易取最新一版；來源還沒有任何版本時為 nil。
+	latest := func(source string) ([]byte, error) {
+		ss, err := read(source)
+		if err != nil || len(ss) == 0 {
+			return nil, err
+		}
+		return ss[len(ss)-1].Body, nil
+	}
+	if b, err := latest(srcHalt); err != nil {
+		return m, err
+	} else if b != nil {
+		if m.Halts, err = official.ParseHalts(b); err != nil {
+			return m, fmt.Errorf("解析 %s：%w", srcHalt, err)
+		}
+	}
+	if b, err := latest(srcPunish); err != nil {
+		return m, err
+	} else if b != nil {
+		if m.Disposals, err = official.ParsePunish(b); err != nil {
+			return m, fmt.Errorf("解析 %s：%w", srcPunish, err)
+		}
+	}
+	if b, err := latest(srcAltered); err != nil {
+		return m, err
+	} else if b != nil {
+		if m.Altered, err = official.ParseAltered(b); err != nil {
+			return m, fmt.Errorf("解析 %s：%w", srcAltered, err)
+		}
+	}
+	return m, nil
+}
+
+// Periods 從三份官方清單（最近上市、終止上市、上市公司基本資料）的最新一版推導上市期間。
+func Periods(root, manifest string) ([]listing.Period, error) {
+	seen, err := rawstore.Seen(manifest)
+	if err != nil {
+		return nil, err
+	}
+	read := func(name, u string) ([]byte, error) {
+		sha, ok := seen[u]
+		if !ok {
+			return nil, fmt.Errorf("%s：還沒有 %s 的快照", manifest, u)
+		}
+		return rawstore.Read(root, name, sha)
+	}
+	nl, err := read("twse_newlisting", urlNewlisting)
+	if err != nil {
+		return nil, err
+	}
+	dl, err := read("twse_delisted", urlDelisted)
+	if err != nil {
+		return nil, err
+	}
+	co, err := read("twse_companies", urlCompanies)
+	if err != nil {
+		return nil, err
+	}
+	return listing.Periods(nl, dl, co)
+}
+
+// Splits 解析全市場的分割回應（存在代號 "" 底下），依代號分組；沒有回應時回傳空 map。
+func Splits(data map[string]map[string][]byte) (map[string][]events.Split, error) {
+	splits := map[string][]events.Split{}
+	b, ok := data[fm.DatasetSplit][""]
+	if !ok {
+		return splits, nil
+	}
+	all, err := events.ParseSplit(b)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", fm.DatasetSplit, err)
+	}
+	for _, x := range all {
+		splits[x.Code] = append(splits[x.Code], x)
+	}
+	return splits, nil
+}

@@ -27,7 +27,6 @@ import (
 	"github.com/holmeslin/twse-daily-radar/internal/events"
 	"github.com/holmeslin/twse-daily-radar/internal/finmind"
 	"github.com/holmeslin/twse-daily-radar/internal/listing"
-	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
 	"github.com/shopspring/decimal"
 )
 
@@ -57,7 +56,7 @@ func main() {
 		}
 	}
 
-	periods, err := loadPeriods(*official, *officialManifest)
+	periods, err := daily.Periods(*official, *officialManifest)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -98,15 +97,9 @@ func main() {
 		}
 	}
 
-	splits := map[string][]events.Split{}
-	if b, ok := fm[dsSplit][""]; ok {
-		all, err := events.ParseSplit(b)
-		if err != nil {
-			log.Fatalf("%s: %v", dsSplit, err)
-		}
-		for _, x := range all {
-			splits[x.Code] = append(splits[x.Code], x)
-		}
+	splits, err := daily.Splits(fm)
+	if err != nil {
+		log.Fatal(err)
 	}
 
 	data := backtest.Data{Days: cal, Delisted: map[string]time.Time{}}
@@ -276,34 +269,6 @@ func gapRuns(code string, bs []backtest.Bar, is []bars.Issue, resumeDays []time.
 		i = j
 	}
 	return rows
-}
-
-// loadPeriods reads the latest snapshot of each official list.
-func loadPeriods(root, manifest string) ([]listing.Period, error) {
-	seen, err := rawstore.Seen(manifest)
-	if err != nil {
-		return nil, err
-	}
-	read := func(name, u string) ([]byte, error) {
-		sha, ok := seen[u]
-		if !ok {
-			return nil, fmt.Errorf("%s: no snapshot of %s yet", manifest, u)
-		}
-		return rawstore.Read(root, name, sha)
-	}
-	nl, err := read("twse_newlisting", "https://openapi.twse.com.tw/v1/company/newlisting")
-	if err != nil {
-		return nil, err
-	}
-	dl, err := read("twse_delisted", "https://openapi.twse.com.tw/v1/company/suspendListingCsvAndHtml")
-	if err != nil {
-		return nil, err
-	}
-	co, err := read("twse_companies", "https://openapi.twse.com.tw/v1/opendata/t187ap03_L")
-	if err != nil {
-		return nil, err
-	}
-	return listing.Periods(nl, dl, co)
 }
 
 func writeCSV(path string, rows [][]string) error {

@@ -128,6 +128,15 @@ func TestParseAltered(t *testing.T) {
 	}
 }
 
+func TestParseNotice(t *testing.T) {
+	got, err := ParseNotice([]byte(`[
+		{"Date":"1151222","Code":"9001","Name":"甲","Exdividend":"息","CashDividend":"1.5"},
+		{"Date":"1151223","Code":"9002","Name":"乙","Exdividend":"權","CashDividend":""}]`))
+	if err != nil || len(got) != 2 || got[0].Code != "9001" || ymd(got[0].Date) != "2026-12-22" || got[1].Code != "9002" || ymd(got[1].Date) != "2026-12-23" {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+}
+
 // 錯誤只寫代號與欄位名稱，不寫欄位值，之後公開 log 才不會洩漏原始資料。
 func TestParseErrorsOmitValues(t *testing.T) {
 	day := func(close string) []byte {
@@ -145,6 +154,7 @@ func TestParseErrorsOmitValues(t *testing.T) {
 		{"缺欄位", "9001", "ClosingPrice", "", []byte(`[{"Date":"1151209","Code":"9001","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","Change":"0"}]`), func(b []byte) error { _, _, err := ParseStockDayAll(b); return err }},
 		{"處置期間壞掉", "9003", "DispositionPeriod", "xyz", []byte(`[{"Code":"9003","DispositionPeriod":"xyz"}]`), func(b []byte) error { _, err := ParsePunish(b); return err }},
 		{"融券不是整數", "9001", "融券今日餘額", "1.5x", []byte(`[{"股票代號":"9001","融券前日餘額":"1","融券今日餘額":"1.5x"}]`), func(b []byte) error { _, err := ParseMargin(b); return err }},
+		{"預告表日期壞掉", "9001", "Date", "1159999", []byte(`[{"Date":"1159999","Code":"9001"}]`), func(b []byte) error { _, err := ParseNotice(b); return err }},
 		{"預告表現金股利壞掉", "9001", "CashDividend", "abc", notice, func(b []byte) error { _, err := ExRights(b, lim, calendar.Holidays{}); return err }},
 	} {
 		err := c.parse(c.body)
