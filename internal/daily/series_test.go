@@ -207,3 +207,46 @@ func TestParseFinMindShortErrorOmitsValue(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// limitsWith 給某一天 9001 的漲跌停表列附上前一日價格。
+func limitsWith(d Day, ref, prevClose string) Day {
+	d.Limits = map[string]official.LimitRow{"9001": {Code: "9001", Ref: dec(ref), PrevClose: dec(prevClose)}}
+	return d
+}
+
+// 前一個交易日沒有成交，序列的前收停在更早的 52；漲跌停表的前一日價格等於參考價，不是公司行動。
+func TestSpliceUsesLimitPrevClose(t *testing.T) {
+	days := []Day{
+		fwd("2026-03-05", "0", "0", "", 0),
+		limitsWith(fwd("2026-03-06", "55", "0", "", 5000), "55", "55"),
+	}
+	s, err := Splice("9001", hist3(), nil, nil, days, nil, never)
+	if err != nil || len(s.Events) != 0 {
+		t.Fatalf("Events %+v，err %v", s.Events, err)
+	}
+
+	// 漲跌停表的前一日價格與參考價相差一個 tick 以上：事件比例用表上的兩個價格。
+	days[1] = limitsWith(fwd("2026-03-06", "50", "0", "", 5000), "50", "55")
+	s, err = Splice("9001", hist3(), nil, nil, days, nil, never)
+	if err != nil || len(s.Events) != 1 || !s.Events[0].Ratio.Equal(dec("55").DivRound(dec("50"), 16)) {
+		t.Fatalf("Events %+v，err %v", s.Events, err)
+	}
+}
+
+// 沒有漲跌停表的前一日價格、前一個交易日也沒有成交：前收不可靠，不偵測。
+func TestSpliceSkipsAfterNoTradeWithoutLimits(t *testing.T) {
+	days := []Day{
+		fwd("2026-03-05", "0", "0", "", 0),
+		fwd("2026-03-06", "55", "1", "", 5000), // 參考價 54，與更早的 52 相差兩元
+	}
+	s, err := Splice("9001", hist3(), nil, nil, days, nil, never)
+	if err != nil || len(s.Events) != 0 || len(s.Untrusted) != 0 {
+		t.Fatalf("Events %+v，Untrusted %v，err %v", s.Events, s.Untrusted, err)
+	}
+	// 有漲跌停表列，但前一日價格是空的（前一個時段沒有成交時就是如此）：同樣不偵測。
+	days[1] = limitsWith(fwd("2026-03-06", "55", "1", "", 5000), "54", "0")
+	s, err = Splice("9001", hist3(), nil, nil, days, nil, never)
+	if err != nil || len(s.Events) != 0 {
+		t.Fatalf("Events %+v，err %v", s.Events, err)
+	}
+}
