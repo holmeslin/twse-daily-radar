@@ -8,11 +8,32 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/shopspring/decimal"
 )
 
 var update = flag.Bool("update", false, "重寫 testdata 的 golden 檔")
 
-// samplePage 是涵蓋所有區塊的虛構頁面：兩則警示、每種持股狀態各一列、16 檔出場、兩個缺日。
+// sampleEntries 是 16 檔虛構進場候選（9051～9066）：第 1 檔創新高，第 2 檔差一點點，第 5 檔沒有訊號日。
+func sampleEntries() []Entry {
+	var es []Entry
+	for i := range 16 {
+		near := dec("0.98").Sub(dec("0.001").Mul(decimal.NewFromInt(int64(i))))
+		switch i {
+		case 0:
+			near = dec("1")
+		case 1:
+			near = dec("0.99999")
+		}
+		es = append(es, Entry{
+			Code: fmt.Sprintf("90%02d", 51+i), Name: fmt.Sprintf("候選%02d", i), Rule: "C3", AvgValue: dec("123456789"),
+			C3: C3{Near: near, Signal: ymd("2026-12-01"), SignalDays: 6 + i, SignalOK: i != 4},
+		})
+	}
+	return es
+}
+
+// samplePage 是涵蓋所有區塊的虛構頁面：兩則警示、每種持股狀態各一列（兩檔加買）、16 檔進場、16 檔出場、兩個缺日。
 func samplePage() Page {
 	var exits []Exit
 	for i := range 16 {
@@ -28,6 +49,7 @@ func samplePage() Page {
 		}
 		exits = append(exits, e)
 	}
+	entries := sampleEntries()
 	return Page{
 		Use:     ymd("2026-12-11"),
 		DataDay: ymd("2026-12-10"),
@@ -38,14 +60,28 @@ func samplePage() Page {
 		Warnings: []Warning{{"來源 暫停交易：最後成功 2026-12-08 21:00"}, {"缺日 2 天"}},
 		Holdings: []HoldingRow{
 			{Holding: Holding{Code: "9001", Rule: "C3"}, Name: "甲", State: Sell, Reasons: []string{"處置", "前日跌停"}, Notes: []string{"股數可能需要更新"}, PnL: dec("-12345.6"), PnLPct: dec("-0.0834"), PnLOK: true},
-			{Holding: Holding{Code: "9002", Rule: "C1"}, Name: "乙", State: Add, PnL: dec("2000"), PnLPct: dec("0.02"), PnLOK: true},
+			{Holding: Holding{Code: "9002", Rule: "C1"}, Entry: &entries[4], Name: "乙", State: Add, PnL: dec("2000"), PnLPct: dec("0.02"), PnLOK: true},
+			{Holding: Holding{Code: "9005", Rule: "C3"}, Entry: &entries[1], Name: "戊", State: Add, PnL: dec("-300"), PnLPct: dec("-0.003"), PnLOK: true},
 			{Holding: Holding{Code: "9003", Rule: "其他"}, Name: "丙", State: Hold, Days: 12, Notes: []string{"今天除權息"}, PnL: dec("1234567"), PnLPct: dec("0.125"), PnLOK: true},
 			{Holding: Holding{Code: "9004", Rule: "其他"}, Name: "丁", State: Unknown, Reasons: []string{"最新一天缺資料"}},
 		},
+		Entries:   entries,
+		Excluded:  Exclusions{Exit: 3, Missing: 4, Short: 5, Gappy: 6, Untrusted: 7, Illiquid: 8, Expensive: 9, Crowded: 10},
 		Exits:     exits,
 		ExitTotal: 16,
 		Gaps:      []time.Time{ymd("2026-11-03"), ymd("2026-11-17")},
 	}
+}
+
+// rowOf 回傳含 code 那一列的 HTML。
+func rowOf(t *testing.T, out, code string) string {
+	t.Helper()
+	_, row, ok := strings.Cut(out, "<td>"+code+"</td>")
+	if !ok {
+		t.Fatalf("輸出沒有代號 %s", code)
+	}
+	row, _, _ = strings.Cut(row, "</tr>")
+	return row
 }
 
 func render(t *testing.T, p Page) string {
@@ -109,6 +145,94 @@ func TestRenderNoExits(t *testing.T) {
 	out := render(t, p)
 	if strings.Contains(out, "共 0 檔") || strings.Contains(out, `id="exits"`) {
 		t.Error("沒有出場事件時只寫「無」")
+	}
+}
+
+func TestRenderEntries(t *testing.T) {
+	out := render(t, samplePage())
+	for _, s := range []string{"全市場進場 15 檔", "共 16 檔合格，顯示前 15 檔", "排除：出場事件 3、最新一天缺資料 4、歷史不足 5、52 週窗缺日過多 6、還原價不可信 7、流動性不足 8、一張超過 100 萬 9、融券擁擠 10", "C1 在第四段實作 · C2：缺資料"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("輸出缺 %q", s)
+		}
+	}
+	if strings.Contains(out, "9066") {
+		t.Error("第 16 檔不該顯示")
+	}
+	if strings.Contains(out, "融券擁擠算不出來") {
+		t.Error("數字為 0 的排除項目要省略")
+	}
+	_, tbl, _ := strings.Cut(out, `id="entries"`)
+	tbl, _, _ = strings.Cut(tbl, "</table>")
+	if n := strings.Count(tbl, "<tr>") - 1; n != 15 {
+		t.Errorf("進場表 %d 列，要 15 列", n)
+	}
+	if row := rowOf(t, out, "9051"); !strings.Contains(row, ">1.000<") || !strings.Contains(row, ">2026-12-01<") || !strings.Contains(row, ">6<") {
+		t.Errorf("第 1 檔要顯示創新高 1.000、訊號日與天數：%s", row)
+	}
+	if row := rowOf(t, out, "9052"); !strings.Contains(row, ">0.999<") || strings.Contains(row, "1.000") {
+		t.Errorf("分數無條件捨去，0.99999 要顯示 0.999：%s", row)
+	}
+	if row := rowOf(t, out, "9055"); strings.Contains(row, "2026-12-01") || strings.Count(row, ">—<") != 2 {
+		t.Errorf("沒有訊號日時兩欄都顯示「—」：%s", row)
+	}
+	// 加買表：分數取 Entry，已過天數取 SignalDays，沒有訊號日顯示「—」。
+	if row := rowOf(t, out, "9005"); !strings.Contains(row, ">C3<") || !strings.Contains(row, ">0.999<") || !strings.Contains(row, ">7<") {
+		t.Errorf("加買列要有規則、分數與已過天數：%s", row)
+	}
+	if row := rowOf(t, out, "9002"); !strings.Contains(row, ">0.976<") || strings.Count(row, ">—<") != 1 {
+		t.Errorf("加買列沒有訊號日時，分數照常顯示、天數顯示「—」：%s", row)
+	}
+	if strings.Contains(out, "名單僅供參考") {
+		t.Error("來源新鮮時不顯示過期說明")
+	}
+	if strings.Contains(render(t, func() Page { p := samplePage(); p.Excluded = Exclusions{}; return p }()), "排除：") {
+		t.Error("排除全為 0 時整行省略")
+	}
+}
+
+func TestRenderNoEntries(t *testing.T) {
+	p := samplePage()
+	p.Entries, p.Excluded = nil, Exclusions{NoShort: 5}
+	out := render(t, p)
+	if strings.Contains(out, `id="entries"`) || strings.Contains(out, "檔合格") {
+		t.Error("沒有候選時不畫進場表")
+	}
+	for _, s := range []string{"排除：融券擁擠算不出來 5", "C1 在第四段實作 · C2：缺資料"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("輸出缺 %q", s)
+		}
+	}
+	_, sec, _ := strings.Cut(out, "全市場進場")
+	sec, _, _ = strings.Cut(sec, "全市場出場")
+	if !strings.Contains(sec, `<p class="none">無</p>`) {
+		t.Error("沒有候選時進場區要寫「無」")
+	}
+}
+
+func TestRenderEntryStale(t *testing.T) {
+	p := samplePage()
+	p.EntryStale = true
+	if !strings.Contains(render(t, p), "資料過期或出場檢查來源不新鮮，名單僅供參考") {
+		t.Error("名單過期要加說明")
+	}
+}
+
+func TestExcluded(t *testing.T) {
+	got := excluded(Exclusions{1, 2, 3, 4, 5, 6, 7, 8, 9})
+	const want = "排除：出場事件 1、最新一天缺資料 2、歷史不足 3、52 週窗缺日過多 4、還原價不可信 5、流動性不足 6、一張超過 100 萬 7、融券擁擠 8、融券擁擠算不出來 9"
+	if got != want {
+		t.Errorf("excluded = %q，要 %q", got, want)
+	}
+	if got := excluded(Exclusions{}); got != "" {
+		t.Errorf("全為 0 時要空字串，得到 %q", got)
+	}
+}
+
+func TestScore(t *testing.T) {
+	for _, c := range []struct{ in, want string }{{"1", "1.000"}, {"0.99999", "0.999"}, {"0.9505", "0.950"}, {"0.95", "0.950"}} {
+		if got := score(dec(c.in)); got != c.want {
+			t.Errorf("score(%s) = %q，要 %q", c.in, got, c.want)
+		}
 	}
 }
 
