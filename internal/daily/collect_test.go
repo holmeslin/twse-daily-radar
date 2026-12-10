@@ -100,14 +100,32 @@ func TestCollectLatestVersionWins(t *testing.T) {
 	}
 }
 
-// 日成交事後更正時，融券仍對得上更早那一版的同一次快照。
-func TestCollectMarginMatchesEarlierVersion(t *testing.T) {
+// 日成交的更正版到隔天才出現，那一次快照的融券已經是隔天的：融券要對最舊那一版的同次快照。
+func TestCollectMarginMatchesOldestVersion(t *testing.T) {
+	read := fake(map[string][]Snapshot{
+		srcDayAll: {
+			{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")},
+			{srcDayAll, at("2026-12-23", 10, 0), sdaBody("1151222", "9001", "52")},
+		},
+		srcMargin: {
+			{srcMargin, at("2026-12-22", 10, 2), marBody("9001", "5", "6")},
+			{srcMargin, at("2026-12-23", 10, 2), marBody("9001", "6", "7")},
+		},
+	})
+	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	if err != nil || len(days) != 1 || !days[0].Rows["9001"].Close.Equal(dec("52")) || days[0].Short["9001"] != 6 {
+		t.Fatalf("days=%+v err=%v", days, err)
+	}
+}
+
+// 最舊那一次快照沒有融券版本時，才退而用後面版本的同次快照。
+func TestCollectMarginFallsBackToLaterVersion(t *testing.T) {
 	read := fake(map[string][]Snapshot{
 		srcDayAll: {
 			{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")},
 			{srcDayAll, at("2026-12-22", 14, 0), sdaBody("1151222", "9001", "52")},
 		},
-		srcMargin: {{srcMargin, at("2026-12-22", 10, 2), marBody("9001", "5", "6")}},
+		srcMargin: {{srcMargin, at("2026-12-22", 14, 2), marBody("9001", "5", "6")}},
 	})
 	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
 	if err != nil || len(days) != 1 || days[0].Short["9001"] != 6 {
@@ -173,15 +191,17 @@ func TestCollectMarginChainBroken(t *testing.T) {
 		srcDayAll: {
 			{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")},
 			{srcDayAll, at("2026-12-23", 10, 0), sdaBody("1151223", "9001", "51")},
+			{srcDayAll, at("2026-12-24", 10, 0), sdaBody("1151224", "9001", "52")},
 		},
-		// 第二天的前日餘額 9 對不上第一天的今日餘額 6。
+		// 第二天的前日餘額 9 對不上第一天的今日餘額 6；第三天接得上第二天的版本，恢復。
 		srcMargin: {
 			{srcMargin, at("2026-12-22", 10, 2), marBody("9001", "5", "6")},
 			{srcMargin, at("2026-12-23", 10, 2), marBody("9001", "9", "10")},
+			{srcMargin, at("2026-12-24", 10, 2), marBody("9001", "10", "11")},
 		},
 	})
 	days, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
-	if err != nil || len(days) != 2 || days[0].Short == nil || days[1].Short != nil {
+	if err != nil || len(days) != 3 || days[0].Short == nil || days[1].Short != nil || days[2].Short == nil {
 		t.Fatalf("days=%+v err=%v", days, err)
 	}
 }
@@ -258,9 +278,27 @@ func TestCollectGapFilledFromNextDay(t *testing.T) {
 	if days[0].Partial || days[2].Partial {
 		t.Fatal("有日成交的日子不是 Partial")
 	}
-	// 缺日的隔天沒有前一天的日成交可比，融券直接採用。
-	if days[2].Short["9001"] != 7 {
-		t.Fatalf("12-24 的融券不對：%+v", days[2].Short)
+	// 缺日的隔天沒有前一天的融券版本可串，這一天的融券缺漏（補回缺日用的是同一版的前日餘額）。
+	if days[2].Short != nil {
+		t.Fatalf("12-24 的融券應缺漏：%+v", days[2].Short)
+	}
+}
+
+// 前一個交易日缺日時，隔天的融券沒有可比的版本，標成缺漏；只有整段的第一天可以直接採用。
+func TestCollectMarginAfterGap(t *testing.T) {
+	read := fake(map[string][]Snapshot{
+		srcDayAll: {
+			{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")},
+			{srcDayAll, at("2026-12-24", 10, 0), sdaBody("1151224", "9001", "52")},
+		},
+		srcMargin: {
+			{srcMargin, at("2026-12-22", 10, 2), marBody("9001", "5", "6")},
+			{srcMargin, at("2026-12-24", 10, 2), marBody("9001", "6", "7")},
+		},
+	})
+	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
+	if err != nil || len(days) != 2 || len(gaps) != 1 || days[0].Short == nil || days[1].Short != nil {
+		t.Fatalf("days=%+v gaps=%v err=%v", days, gaps, err)
 	}
 }
 
@@ -310,10 +348,24 @@ func TestCollectSkipsEmptyVersions(t *testing.T) {
 			{srcDayAll, at("2026-12-23", 10, 0), []byte(`[]`)},
 		},
 		srcLimits: {{srcLimits, at("2026-12-22", 10, 1), []byte(`[]`)}},
+		srcMargin: {{srcMargin, at("2026-12-22", 10, 2), []byte(`[]`)}},
 	})
 	days, gaps, err := Collect(read, calendar.Holidays{}, day("2026-12-22"))
-	if err != nil || len(days) != 1 || len(gaps) != 0 {
-		t.Fatalf("days=%d gaps=%v err=%v", len(days), gaps, err)
+	if err != nil || len(days) != 1 || len(gaps) != 0 || days[0].Limits != nil || days[0].Short != nil {
+		t.Fatalf("days=%+v gaps=%v err=%v", days, gaps, err)
+	}
+}
+
+// Reader 必須由舊到新；順序不對時回傳錯誤，不默默取到錯的版本。
+func TestCollectRejectsUnsorted(t *testing.T) {
+	read := fake(map[string][]Snapshot{
+		srcDayAll: {
+			{srcDayAll, at("2026-12-22", 14, 0), sdaBody("1151222", "9001", "52")},
+			{srcDayAll, at("2026-12-22", 10, 0), sdaBody("1151222", "9001", "50")},
+		},
+	})
+	if _, _, err := Collect(read, calendar.Holidays{}, day("2026-12-22")); err == nil || !strings.Contains(err.Error(), srcDayAll) {
+		t.Fatalf("err = %v", err)
 	}
 }
 

@@ -51,10 +51,20 @@ type marginVersion struct {
 }
 
 // Collect 從各來源的所有版本組出逐日資料，由舊到新，不依 from 截斷。
+// read 必須依 FirstSeen 由舊到新回傳每個來源的版本（rawstore.Versions 的順序），
+// 否則回傳錯誤：同一天取最後一版、融券依序比對，都靠這個順序。
 // gaps 是 from 到最後一個有日成交的日子之間，沒有日成交的交易日；
 // 隔天的漲跌停表在時，仍會補一個 Partial 的 Day，但缺日照列在 gaps。
 func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps []time.Time, err error) {
-	all, err := read(srcDayAll)
+	// 後面的 read 都經過 load，確認版本依 FirstSeen 由舊到新。
+	load := func(source string) ([]Snapshot, error) {
+		ss, err := read(source)
+		if err == nil && !slices.IsSortedFunc(ss, func(a, b Snapshot) int { return a.FirstSeen.Compare(b.FirstSeen) }) {
+			err = fmt.Errorf("%s 的版本沒有依 FirstSeen 由舊到新排列", source)
+		}
+		return ss, err
+	}
+	all, err := load(srcDayAll)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -74,7 +84,7 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 		return nil, nil, nil
 	}
 
-	snaps, err := read(srcLimits)
+	snaps, err := load(srcLimits)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -90,7 +100,7 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 		limits[date] = rows
 	}
 
-	snaps, err = read(srcMargin)
+	snaps, err = load(srcMargin)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -104,10 +114,11 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 			margins = append(margins, marginVersion{rows, s.FirstSeen})
 		}
 	}
-	// marginOf 從最新的一版往回找，取第一個和某一版日成交同一次快照、擷取時間最接近的融券版本；
-	// 日成交事後更正時，更正版不在同一次快照，仍可用更早那版對上。沒有就是 nil。
+	// marginOf 從最舊的一版往後找，取第一個和某一版日成交同一次快照、擷取時間最接近的融券版本。
+	// 先看最舊的一版：更正版可能到隔天才出現，那一次快照的融券已經是隔天的；
+	// 只有最舊的那次快照沒有融券版本時才退而用後面的版本。沒有就是 nil。
 	marginOf := func(v dayVersion) *marginVersion {
-		for _, seen := range slices.Backward(v.seens) {
+		for _, seen := range v.seens {
 			var best *marginVersion
 			for i, m := range margins {
 				gap := m.seen.Sub(seen).Abs()
@@ -136,10 +147,11 @@ func Collect(read Reader, h calendar.Holidays, from time.Time) (days []Day, gaps
 			}
 		}
 		if m := marginOf(v); m != nil {
-			// 前一個交易日沒有日成交（第一天、前一天缺日）時沒有可比的對象，直接採用；
-			// 前一天有日成交卻沒有融券版本時，串不起來，這一天也缺漏。
-			pv, hasPrev := sda[h.Prev(date)]
-			if pm := marginOf(pv); !hasPrev || (pm != nil && chained(pm.rows, m.rows)) {
+			// 只有整段的第一天可以不串接直接採用。前一個交易日缺日、或沒有融券版本時，
+			// 沒有可比的版本，這一天也缺漏；前一天的版本只要存在就可比，即使它自己沒串起來，
+			// 否則錯過一晚之後，之後每一天都會缺漏。
+			pm := marginOf(sda[h.Prev(date)])
+			if date.Equal(dates[0]) || (pm != nil && chained(pm.rows, m.rows)) {
 				d.Short = map[string]int64{}
 				for _, r := range m.rows {
 					d.Short[r.Code] = r.ShortToday
