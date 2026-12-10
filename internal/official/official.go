@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/holmeslin/twse-daily-radar/internal/calendar"
 	"github.com/holmeslin/twse-daily-radar/internal/limits"
 	"github.com/shopspring/decimal"
 )
@@ -26,18 +27,16 @@ type ExRight struct {
 	Match                       bool // |Diff| below one tick
 }
 
-// ExRights pairs one snapshot's notice and limits tables. TWT84U carries no
-// date, only each stock's last trading day; the table's trading day is the
-// weekday after the latest of them (halted stocks keep old dates).
-// shortcut: holidays are not skipped, so the day after a holiday gap finds no
-// notice rows and is left out; add the TWSE holiday schedule if that matters.
+// ExRights 把同一次快照的預告表與漲跌停表配對。TWT84U 沒有日期，只有每檔的
+// LastTradingDay；表的交易日是其中最新一天之後的下一個交易日（跳過週末與休市日，
+// 停牌股的日期會停在很久以前，所以取最大值）。
 //
 // 自算參考價 =（前一日收盤價 − 現金股利）÷（1 + 配股比例）。
 // 現金增資認購不調整參考價：FinMind 2011–2026 年有認購的 714 個除權日，
 // 沒有一筆公告參考價把認購算進去。認購欄位照樣輸出，哪天官方改做法會顯示為不吻合。
 // shortcut: StockDividendRatio is read as new shares per share; confirm the
 // unit on the first stock-dividend row the snapshots capture.
-func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
+func ExRights(notice, limitsTable []byte, h calendar.Holidays) ([]ExRight, error) {
 	var ns []struct {
 		Date, Code, Exdividend                                                         string
 		StockDividendRatio, SubscriptionRatio, SubscriptionPricePerShare, CashDividend string
@@ -62,10 +61,7 @@ func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
 			prev = d
 		}
 	}
-	today := prev.AddDate(0, 0, 1)
-	for today.Weekday() == time.Saturday || today.Weekday() == time.Sunday {
-		today = today.AddDate(0, 0, 1)
-	}
+	today := h.Next(prev)
 	byCode := map[string]int{}
 	for i, x := range ls {
 		byCode[x.Code] = i

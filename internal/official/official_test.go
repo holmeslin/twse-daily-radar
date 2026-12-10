@@ -1,8 +1,10 @@
 package official
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/holmeslin/twse-daily-radar/internal/calendar"
 	"github.com/shopspring/decimal"
 )
 
@@ -27,7 +29,7 @@ func TestExRights(t *testing.T) {
 		{"Code":"9004","TodayOpeningRefPrice":"30.00","PreviousDayPrice":"30.00","LastTradingDay":"1151207"},
 		{"Code":"9005","TodayOpeningRefPrice":"40.00","PreviousDayPrice":"40.00","LastTradingDay":"1151207"},
 		{"Code":"9006","TodayOpeningRefPrice":"40.00","PreviousDayPrice":"44.00","LastTradingDay":"1151207"}]`)
-	got, err := ExRights(notice, limits)
+	got, err := ExRights(notice, limits, calendar.Holidays{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +59,7 @@ func TestExRightsTodayIsTheNextWeekday(t *testing.T) {
 	limits := []byte(`[
 		{"Code":"9009","TodayOpeningRefPrice":"10.00","PreviousDayPrice":"10.00","LastTradingDay":"1140212"},
 		{"Code":"9001","TodayOpeningRefPrice":"50.00","PreviousDayPrice":"50.00","LastTradingDay":"1151208"}]`)
-	if got, err := ExRights(notice, limits); err != nil || len(got) != 0 {
+	if got, err := ExRights(notice, limits, calendar.Holidays{}); err != nil || len(got) != 0 {
 		t.Fatalf("got %+v, %v; want no rows on 2026-12-09", got, err)
 	}
 
@@ -65,7 +67,23 @@ func TestExRightsTodayIsTheNextWeekday(t *testing.T) {
 	notice = []byte(`[
 		{"Date":"1151207","Code":"9001","Name":"甲","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"0.500000"}]`)
 	limits = []byte(`[{"Code":"9001","TodayOpeningRefPrice":"49.50","PreviousDayPrice":"50.00","LastTradingDay":"1151204"}]`)
-	if got, err := ExRights(notice, limits); err != nil || len(got) != 1 || !got[0].Match {
+	if got, err := ExRights(notice, limits, calendar.Holidays{}); err != nil || len(got) != 1 || !got[0].Match {
 		t.Fatalf("got %+v, %v; want one match on 2026-12-07", got, err)
+	}
+}
+
+// 前一交易日是 115/12/24（四），12/25（五）休市，今天是 12/28（一）：
+// 只跳週末會落在 12/25，預告表那筆 12/28 就對不到。
+func TestExRightsSkipsHoliday(t *testing.T) {
+	h, err := calendar.Parse(strings.NewReader("2026-12-25\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	notice := []byte(`[
+		{"Date":"1151228","Code":"9001","Name":"甲","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"0.500000"}]`)
+	limits := []byte(`[{"Code":"9001","TodayOpeningRefPrice":"49.50","PreviousDayPrice":"50.00","LastTradingDay":"1151224"}]`)
+	got, err := ExRights(notice, limits, h)
+	if err != nil || len(got) != 1 || !got[0].Match || got[0].Date.Format("2006-01-02") != "2026-12-28" {
+		t.Fatalf("got %+v, %v; want one match on 2026-12-28", got, err)
 	}
 }

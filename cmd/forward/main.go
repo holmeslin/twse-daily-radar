@@ -17,6 +17,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/holmeslin/twse-daily-radar/internal/calendar"
 	"github.com/holmeslin/twse-daily-radar/internal/official"
 	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
 )
@@ -28,8 +29,13 @@ func main() {
 	root := flag.String("official", "raw/openapi", "raw store of the daily OpenAPI snapshots")
 	manifest := flag.String("official-manifest", "data/manifest.jsonl", "manifest of the daily snapshots")
 	out := flag.String("out", "raw/derived", "directory for exright-forward.csv")
+	holidays := flag.String("holidays", "raw/holidays.txt", "list of market holidays, one YYYY-MM-DD per line; a missing file means none")
 	flag.Parse()
 
+	h, err := calendar.Load(*holidays)
+	if err != nil {
+		log.Fatal(err)
+	}
 	f, err := os.Open(*manifest)
 	if err != nil {
 		log.Fatal(err)
@@ -75,7 +81,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		rs, err := official.ExRights(nb, tb)
+		rs, err := official.ExRights(nb, tb, h)
 		if err != nil {
 			log.Fatalf("%s: %v", t.SHA256, err)
 		}
