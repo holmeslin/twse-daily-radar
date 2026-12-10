@@ -95,6 +95,11 @@ func TestSS5(t *testing.T) {
 	if v, ok := SS5(off, t5, last, all); !ok || !v.IsZero() {
 		t.Errorf("兩端都不在表上：SS5 = %v %v，要 0 true", v, ok)
 	}
+	offThin := mkShort(250, last, t5, 0, 0, 0)
+	offThin.ShortOK[slices.Index(offThin.Dates, t5)], offThin.ShortOK[len(offThin.Dates)-1] = false, false
+	if _, ok := SS5(offThin, t5, last, all); ok {
+		t.Error("不能融券但平均成交股數是 0：不該算得出來")
+	}
 	if _, ok := SS5(off, t5, last, func(d time.Time) bool { return !d.Equal(t5) }); ok {
 		t.Error("t−5 整張表不存在：不該算得出來")
 	}
@@ -158,6 +163,31 @@ func TestCrowded(t *testing.T) {
 	m.Series["9009"] = mkShort(250, last, t5, 1000, 0, 80) // 與 9008 同值，並列第 2、3 大
 	if crowded, _ = Crowded(m, codes); !slices.Equal(keys(crowded), []string{"9008", "9009", "9010"}) {
 		t.Errorf("第 2、3 大同值：crowded = %v，要三檔都算", keys(crowded))
+	}
+
+	// 不能融券的股票算得出 SS5（0）但不擁擠，也不算進 N：80 檔不能融券 + 10 檔可融券，擁擠是 ceil(0.2×10) = 2 檔。
+	m, codes = mk(90, func(i int) int64 { return int64(i) }, 0)
+	for i := 1; i <= 80; i++ {
+		s := m.Series[fmt.Sprintf("90%02d", i)]
+		s.ShortOK = make([]bool, len(s.Dates))
+		m.Series[fmt.Sprintf("90%02d", i)] = s
+	}
+	crowded, computable = Crowded(m, codes)
+	if got := keys(crowded); !slices.Equal(got, []string{"9089", "9090"}) {
+		t.Errorf("80 檔不能融券：crowded = %v，要可融券中最大的兩檔 9089 9090", got)
+	}
+	if len(computable) != 90 || !computable["9001"] {
+		t.Errorf("不能融券的股票要算得出來：computable %d 檔，要 90", len(computable))
+	}
+	// 全部都不能融券：算得出來，但沒有擁擠。
+	for i := 81; i <= 90; i++ {
+		s := m.Series[fmt.Sprintf("90%02d", i)]
+		s.ShortOK = make([]bool, len(s.Dates))
+		m.Series[fmt.Sprintf("90%02d", i)] = s
+	}
+	m.Series["9099"] = mkShort(250, last, t5, 1000, 0, 0) // 只用來讓兩端的融券表存在
+	if crowded, computable = Crowded(m, codes[:90]); len(crowded) != 0 || len(computable) != 90 {
+		t.Errorf("全部不能融券：crowded = %v computable %d 檔，要空與 90", keys(crowded), len(computable))
 	}
 
 	m, codes = mk(10, func(i int) int64 { return int64(i) }, 0)
