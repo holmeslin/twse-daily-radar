@@ -1,0 +1,125 @@
+package daily
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/holmeslin/twse-daily-radar/internal/bars"
+	"github.com/holmeslin/twse-daily-radar/internal/official"
+)
+
+// hist3 是虛構的三天 FinMind 歷史。
+func hist3() []bars.Price {
+	return []bars.Price{
+		{Date: day("2026-03-02"), Code: "9001", Close: dec("50"), High: dec("51"), Volume: 1000, Value: 50000},
+		{Date: day("2026-03-03"), Code: "9001", Close: dec("51"), High: dec("52"), Volume: 2000, Value: 102000},
+		{Date: day("2026-03-04"), Code: "9001", Close: dec("52"), High: dec("53"), Volume: 3000, Value: 156000},
+	}
+}
+
+// fwd 是虛構的一天快照，9001 一列；ref 非空時附漲跌停表的參考價。
+func fwd(date, close, change, ref string, vol int64) Day {
+	d := Day{Date: day(date), Rows: map[string]official.DayRow{
+		"9001": {Code: "9001", Close: dec(close), High: dec(close), Change: dec(change), Volume: vol, Value: vol * 10},
+	}, Short: map[string]int64{"9001": 7}}
+	if ref != "" {
+		d.Limits = map[string]official.LimitRow{"9001": {Code: "9001", Ref: dec(ref)}}
+	}
+	return d
+}
+
+func never(string, time.Time) bool { return false }
+
+func TestSpliceJoins(t *testing.T) {
+	short := map[time.Time]int64{day("2026-03-02"): 5}
+	days := []Day{
+		fwd("2026-03-04", "52", "1", "", 3000), // 和歷史重疊，相同
+		fwd("2026-03-05", "53", "1", "", 4000),
+		fwd("2026-03-06", "54", "1", "", 5000),
+	}
+	s, err := Splice("9001", hist3(), nil, short, days, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Dates) != 5 || len(s.Close) != 5 || len(s.AdjClose) != 5 || len(s.Short) != 5 || len(s.ShortOK) != 5 {
+		t.Fatalf("筆數不對：%+v", s)
+	}
+	for i := 1; i < len(s.Dates); i++ {
+		if !s.Dates[i].After(s.Dates[i-1]) {
+			t.Fatalf("日期沒有遞增：%v", s.Dates)
+		}
+	}
+	if !s.Dates[3].Equal(day("2026-03-05")) || s.Volume[3] != 4000 || s.Value[3] != 40000 || !s.Close[4].Equal(dec("54")) {
+		t.Fatalf("前向段不對：%+v", s)
+	}
+	if !s.ShortOK[0] || s.Short[0] != 5 || s.ShortOK[1] || !s.ShortOK[3] || s.Short[3] != 7 {
+		t.Fatalf("融券不對：%v %v", s.Short, s.ShortOK)
+	}
+	if len(s.Events) != 0 || len(s.Untrusted) != 0 {
+		t.Fatalf("不該有事件：%+v", s)
+	}
+}
+
+func TestSpliceOverlapMismatch(t *testing.T) {
+	days := []Day{fwd("2026-03-04", "52", "1", "", 3000*1000)}
+	_, err := Splice("9001", hist3(), nil, nil, days, never)
+	if err == nil {
+		t.Fatal("成交股數不同應回傳錯誤")
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, "9001") || !strings.Contains(msg, "Volume") || strings.Contains(msg, "3000") {
+		t.Fatalf("錯誤訊息：%s", msg)
+	}
+}
+
+func TestSpliceForwardEvent(t *testing.T) {
+	days := []Day{
+		fwd("2026-03-05", "53", "1", "", 4000),
+		fwd("2026-03-06", "52", "1", "51", 5000), // 虛構除息：參考價 51，前收 53
+	}
+	noticed := func(code string, d time.Time) bool { return code == "9001" && d.Equal(day("2026-03-06")) }
+	s, err := Splice("9001", hist3(), nil, nil, days, noticed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Events) != 1 || s.Events[0].Kind != KindExRight || !s.Events[0].ExDate.Equal(day("2026-03-06")) {
+		t.Fatalf("事件：%+v", s.Events)
+	}
+	// 除息日的還原收盤 ÷ 前一日 = 52/51，反映的是含息報酬而不是帳面跌價。
+	got := s.AdjClose[4].Div(s.AdjClose[3]).Round(8)
+	if want := dec("52").Div(dec("51")).Round(8); !got.Equal(want) {
+		t.Fatalf("還原比值 %s，應為 %s", got, want)
+	}
+	if len(s.Untrusted) != 0 {
+		t.Fatalf("前一日不是缺日，不該列入 Untrusted：%v", s.Untrusted)
+	}
+}
+
+func TestSpliceUntrustedAfterGap(t *testing.T) {
+	gap := Day{Date: day("2026-03-05"), Partial: true, Rows: map[string]official.DayRow{"9001": {Code: "9001", Close: dec("53")}}}
+	days := []Day{gap, fwd("2026-03-06", "52", "1", "51", 5000)}
+	s, err := Splice("9001", hist3(), nil, nil, days, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Events) != 1 || s.Events[0].Kind != KindImplied {
+		t.Fatalf("事件：%+v", s.Events)
+	}
+	if len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-06")) {
+		t.Fatalf("Untrusted：%v", s.Untrusted)
+	}
+}
+
+func TestParseFinMindShort(t *testing.T) {
+	body := []byte(`{"msg":"success","status":200,"data":[
+		{"date":"2026-03-02","stock_id":"9001","ShortSaleTodayBalance":12,"ShortSaleYesterdayBalance":10},
+		{"date":"2026-03-03","stock_id":"9001","ShortSaleTodayBalance":15,"ShortSaleYesterdayBalance":12}]}`)
+	m, err := ParseFinMindShort(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m) != 2 || m[day("2026-03-02")] != 12 || m[day("2026-03-03")] != 15 {
+		t.Fatalf("got %v", m)
+	}
+}

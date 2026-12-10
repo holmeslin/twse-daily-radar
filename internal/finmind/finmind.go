@@ -10,9 +10,23 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
+
+	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
 )
 
 const Base = "https://api.finmindtrade.com/api/v4/data"
+
+// 用到的 FinMind dataset 名稱。
+const (
+	DatasetPrice     = "TaiwanStockPrice"
+	DatasetExRight   = "TaiwanStockDividendResult"
+	DatasetReduction = "TaiwanStockCapitalReductionReferencePrice"
+	DatasetDividend  = "TaiwanStockDividend"
+	DatasetRevenue   = "TaiwanStockMonthRevenue"
+	DatasetSplit     = "TaiwanStockSplitPrice" // 全市場一次查詢，存在代號 "" 底下
+	DatasetShort     = "TaiwanStockMarginPurchaseShortSale"
+)
 
 // ErrRateLimit is FinMind's hourly quota reply (status 402).
 var ErrRateLimit = errors.New("rate limit")
@@ -48,4 +62,33 @@ func Validate(body []byte) (int, error) {
 		return 0, fmt.Errorf("status %d: %s", env.Status, env.Msg)
 	}
 	return len(env.Data), nil
+}
+
+// Latest 回傳每個 dataset、每個代號的最新回應。listDatasets 是沒有代號、
+// 整份回應一次查詢的 dataset，存在代號 "" 底下；其他沒有代號的查詢（清單類）略過。
+func Latest(root, manifest string, listDatasets ...string) (map[string]map[string][]byte, error) {
+	seen, err := rawstore.Seen(manifest)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[string][]byte{}
+	for u, sha := range seen {
+		q, err := url.Parse(u)
+		if err != nil {
+			return nil, err
+		}
+		ds, id := q.Query().Get("dataset"), q.Query().Get("data_id")
+		if id == "" && !slices.Contains(listDatasets, ds) {
+			continue
+		}
+		body, err := rawstore.Read(root, "finmind/"+ds, sha)
+		if err != nil {
+			return nil, err
+		}
+		if out[ds] == nil {
+			out[ds] = map[string][]byte{}
+		}
+		out[ds][id] = body
+	}
+	return out, nil
 }

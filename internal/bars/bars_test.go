@@ -201,3 +201,15 @@ func TestGapIsFilledAsHalted(t *testing.T) {
 		t.Fatalf("issues %v, want two %s", is, KindGap)
 	}
 }
+
+func TestParseFinMindValue(t *testing.T) {
+	body := []byte(`{"msg":"success","status":200,"data":[
+		{"date":"2020-01-02","stock_id":"9001","Trading_Volume":2000,"Trading_money":123456,"open":61,"max":62,"min":60,"close":61.5,"spread":0.5}]}`)
+	ps, err := ParseFinMind(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ps) != 1 || ps[0].Value != 123456 {
+		t.Fatalf("got %+v", ps)
+	}
+}
