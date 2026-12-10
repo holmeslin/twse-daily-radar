@@ -34,10 +34,16 @@ func Common(code string) bool {
 // AvgValue 回傳最後 n 個交易日中非 Partial 日的成交金額平均。
 // 有效天數少於 ceil(0.95*n) 時算不出來，回傳 false。
 func AvgValue(s daily.Series, n int) (decimal.Decimal, bool) {
+	return windowMean(s.Value, s.Partial, len(s.Dates), n)
+}
+
+// windowMean 回傳 vals[end-n:end]（不足 n 根時從頭算）中非 Partial 日的平均，兩個切片同長。
+// 有效天數為零或少於 ceil(0.95*n) 時算不出來，回傳 false。
+func windowMean(vals []int64, partial []bool, end, n int) (decimal.Decimal, bool) {
 	var sum, days int64
-	for i := max(0, len(s.Dates)-n); i < len(s.Dates); i++ {
-		if !s.Partial[i] {
-			sum += s.Value[i]
+	for i := max(0, end-n); i < end; i++ {
+		if !partial[i] {
+			sum += vals[i]
 			days++
 		}
 	}
