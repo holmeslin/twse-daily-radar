@@ -131,8 +131,9 @@ func TestRunWritesDatedFile(t *testing.T) {
 	}
 }
 
-// TestRunEntries 確認進場名單與加買判斷有串進頁面；出場來源不新鮮時名單加註「僅供參考」，持股不進建議加買（加買表的欄位「已過 N 天」只在有加買時出現）。
+// TestRunEntries 確認進場名單與加買判斷有串進頁面；出場來源不新鮮時名單加註「僅供參考」，持股不進建議加買（加買表的欄位「已過交易日」只在有加買時出現）。
 func TestRunEntries(t *testing.T) {
+	const addHeader = `已過交易日</th><th scope="col" class="num">損益` // 進場表也有「已過交易日」，加買表的後面接損益
 	hp := filepath.Join(t.TempDir(), "holdings.csv")
 	if err := os.WriteFile(hp, []byte(header+"9001,1000,2026-12-01,50,C3\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -145,8 +146,8 @@ func TestRunEntries(t *testing.T) {
 		want []string
 		not  []string
 	}{
-		{"新鮮", market(), []string{`id="entries"`, "共 1 檔合格", "已過 N 天"}, []string{"僅供參考"}},
-		{"不新鮮", stale, []string{`id="entries"`, "名單僅供參考"}, []string{"已過 N 天"}},
+		{"新鮮", market(), []string{`id="entries"`, "共 1 檔合格", addHeader}, []string{"僅供參考"}},
+		{"不新鮮", stale, []string{`id="entries"`, "名單僅供參考"}, []string{addHeader}},
 	} {
 		out := filepath.Join(t.TempDir(), "out")
 		var stdout, stderr bytes.Buffer
@@ -167,6 +168,43 @@ func TestRunEntries(t *testing.T) {
 			if strings.Contains(page, w) {
 				t.Errorf("%s：頁面不該有 %q", c.name, w)
 			}
+		}
+	}
+}
+
+// TestRunC5NotReady 確認 C5 整段算不出來時，頁面說明今日不產生進場名單，快照不足時附上預計可算日。
+func TestRunC5NotReady(t *testing.T) {
+	young := market()
+	young.FirstSnapshot = young.LastDay // 往前 5 個交易日早於快照起始日；12-21 之後第 5 個交易日是 12-28
+	noTable := market()
+	noTable.Series["9001"].ShortOK[259] = false // 最後一天沒有融券表
+	for _, c := range []struct {
+		name string
+		m    daily.Market
+		want string
+	}{
+		{"快照不足", young, "融券擁擠尚無法計算（約 2026-12-28 起可算），今日不產生進場名單"},
+		{"今天算不出來", noTable, "融券擁擠今天算不出來，今日不產生進場名單"},
+		{"可算", market(), ""},
+	} {
+		out := filepath.Join(t.TempDir(), "out")
+		var stdout, stderr bytes.Buffer
+		if err := run([]string{"-holdings", filepath.Join(t.TempDir(), "none.csv"), "-out", out}, now, fake(c.m), &stdout, &stderr); err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		b, err := os.ReadFile(filepath.Join(out, "latest.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(b)
+		if c.want == "" {
+			if strings.Contains(page, "今日不產生進場名單") {
+				t.Errorf("%s：不該有說明", c.name)
+			}
+			continue
+		}
+		if strings.Count(page, c.want) != 2 {
+			t.Errorf("%s：警示列與進場區都要寫 %q", c.name, c.want)
 		}
 	}
 }

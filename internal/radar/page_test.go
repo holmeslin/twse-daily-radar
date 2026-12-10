@@ -60,12 +60,13 @@ func samplePage() Page {
 		Warnings: []Warning{{"來源 暫停交易：最後成功 2026-12-08 21:00"}, {"缺日 2 天"}},
 		Holdings: []HoldingRow{
 			{Holding: Holding{Code: "9001", Rule: "C3"}, Name: "甲", State: Sell, Reasons: []string{"處置", "前日跌停"}, Notes: []string{"股數可能需要更新"}, PnL: dec("-12345.6"), PnLPct: dec("-0.0834"), PnLOK: true},
-			{Holding: Holding{Code: "9002", Rule: "C1"}, Entry: &entries[4], Name: "乙", State: Add, PnL: dec("2000"), PnLPct: dec("0.02"), PnLOK: true},
-			{Holding: Holding{Code: "9005", Rule: "C3"}, Entry: &entries[1], Name: "戊", State: Add, PnL: dec("-300"), PnLPct: dec("-0.003"), PnLOK: true},
+			{Holding: Holding{Code: "9002", Rule: "C3"}, Entry: &entries[4], Name: "乙", State: Add, PnL: dec("2000"), PnLPct: dec("0.02"), PnLOK: true},
+			{Holding: Holding{Code: "9005", Rule: "C3"}, Entry: &entries[1], Name: "戊", State: Add, Notes: []string{"融券擁擠 · 未驗證"}, PnL: dec("-300"), PnLPct: dec("-0.003"), PnLOK: true},
 			{Holding: Holding{Code: "9003", Rule: "其他"}, Name: "丙", State: Hold, Days: 12, Notes: []string{"今天除權息"}, PnL: dec("1234567"), PnLPct: dec("0.125"), PnLOK: true},
 			{Holding: Holding{Code: "9004", Rule: "其他"}, Name: "丁", State: Unknown, Reasons: []string{"最新一天缺資料"}},
 		},
 		Entries:   entries,
+		C5Ready:   true,
 		Excluded:  Exclusions{Exit: 3, Missing: 4, Short: 5, Gappy: 6, Untrusted: 7, Illiquid: 8, Expensive: 9, Crowded: 10},
 		Exits:     exits,
 		ExitTotal: 16,
@@ -182,6 +183,22 @@ func TestRenderEntries(t *testing.T) {
 	if row := rowOf(t, out, "9002"); !strings.Contains(row, ">0.976<") || strings.Count(row, ">—<") != 1 {
 		t.Errorf("加買列沒有訊號日時，分數照常顯示、天數顯示「—」：%s", row)
 	}
+	if row := rowOf(t, out, "9005"); !strings.Contains(row, `<span class="sub">融券擁擠 · 未驗證</span>`) {
+		t.Errorf("加買列要顯示註記：%s", row)
+	}
+	p := samplePage()
+	p.Holdings = append(p.Holdings, HoldingRow{Holding: Holding{Code: "9006", Rule: "C3"}, Name: "己", State: Add, PnL: dec("1"), PnLPct: dec("0.01"), PnLOK: true})
+	if row := rowOf(t, render(t, p), "9006"); strings.Count(row, ">—<") != 2 {
+		t.Errorf("加買列沒有 Entry 時分數與已過交易日都顯示「—」：%s", row)
+	}
+	for _, s := range []string{">已過交易日<", "C3 門檻 0.95、出場 0.85、接近出場 0.90 · C5 排除前 20% · 流動性 NT$50M／NT$10 · 一張上限 NT$1M · 加買後單檔上限 NT$1M · 持有上限 40 個交易日"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("輸出缺 %q", s)
+		}
+	}
+	if strings.Contains(out, "N 天") {
+		t.Error("天數欄位要寫「已過交易日」")
+	}
 	if strings.Contains(out, "名單僅供參考") {
 		t.Error("來源新鮮時不顯示過期說明")
 	}
@@ -206,6 +223,33 @@ func TestRenderNoEntries(t *testing.T) {
 	sec, _, _ = strings.Cut(sec, "全市場出場")
 	if !strings.Contains(sec, `<p class="none">無</p>`) {
 		t.Error("沒有候選時進場區要寫「無」")
+	}
+}
+
+// C5 整段算不出來時，空名單不能看起來像「沒有合格的」：警示列與進場區都要說明。
+func TestRenderC5NotReady(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		from time.Time
+		want string
+	}{
+		{"快照不足", ymd("2026-12-15"), "融券擁擠尚無法計算（約 2026-12-15 起可算），今日不產生進場名單"},
+		{"今天算不出來", ymd("2026-12-10"), "融券擁擠今天算不出來，今日不產生進場名單"},
+	} {
+		p := samplePage()
+		p.Entries, p.C5Ready, p.C5From = nil, false, c.from
+		out := render(t, p)
+		if !strings.Contains(out, "<li>"+c.want+"</li>") {
+			t.Errorf("%s：警示列缺 %q", c.name, c.want)
+		}
+		_, sec, _ := strings.Cut(out, "全市場進場")
+		sec, _, _ = strings.Cut(sec, "全市場出場")
+		if !strings.Contains(sec, `<p class="none">`+c.want+"</p>") || strings.Contains(sec, `<p class="none">無</p>`) {
+			t.Errorf("%s：進場區要以 %q 取代「無」", c.name, c.want)
+		}
+	}
+	if out := render(t, samplePage()); strings.Contains(out, "今日不產生進場名單") {
+		t.Error("C5 可算時不該有說明")
 	}
 }
 

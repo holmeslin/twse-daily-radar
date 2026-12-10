@@ -104,9 +104,9 @@ footer p { margin-top: 12px; }
 <h3>建議加買<span class="tag">未驗證</span></h3>
 {{- if .Add}}
 <div class="scroll"><table>
-<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">已過 N 天</th><th scope="col" class="num">損益</th></tr></thead>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">已過交易日</th><th scope="col" class="num">損益</th></tr></thead>
 {{- range .Add}}
-<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{with .Entry}}<td class="num">{{score .Near}}</td><td class="num">{{if .SignalOK}}{{.SignalDays}}{{else}}—{{end}}</td>{{else}}<td class="num">—</td><td class="num">—</td>{{end}}{{template "pnl" .}}</tr>
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}{{with .Notes}}<span class="sub">{{join . "、"}}</span>{{end}}</td>{{with .Entry}}<td class="num">{{score .Near}}</td><td class="num">{{if .SignalOK}}{{.SignalDays}}{{else}}—{{end}}</td>{{else}}<td class="num">—</td><td class="num">—</td>{{end}}{{template "pnl" .}}</tr>
 {{- end}}
 </table></div>
 {{- else}}
@@ -151,12 +151,14 @@ footer p { margin-top: 12px; }
 {{- end}}
 {{- if .ShownEntries}}
 <div class="scroll"><table id="entries">
-<thead><tr><th scope="col" class="num">#</th><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">訊號日</th><th scope="col" class="num">N 天</th></tr></thead>
+<thead><tr><th scope="col" class="num">#</th><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">訊號日</th><th scope="col" class="num">已過交易日</th></tr></thead>
 {{- range $i, $e := .ShownEntries}}
 <tr><td class="num">{{inc $i}}</td><td>{{$e.Code}}</td><td>{{$e.Name}}</td><td>{{$e.Rule}}</td><td class="num">{{score $e.Near}}</td>{{if $e.SignalOK}}<td class="num">{{date $e.Signal}}</td><td class="num">{{$e.SignalDays}}</td>{{else}}<td class="num">—</td><td class="num">—</td>{{end}}</tr>
 {{- end}}
 </table></div>
 <p class="note">共 {{len .Entries}} 檔合格，顯示前 {{len .ShownEntries}} 檔</p>
+{{- else if .C5Msg}}
+<p class="none">{{.C5Msg}}</p>
 {{- else}}
 <p class="none">無</p>
 {{- end}}
@@ -182,7 +184,7 @@ footer p { margin-top: 12px; }
 </section>
 <footer>
 <dl>
-<dt>暫定參數</dt><dd>C3 門檻 0.95、出場 0.85、接近出場 0.90 · C5 排除前 20% · 流動性 NT$50M／NT$10 · 持有上限 {{.MaxHoldDays}} 個交易日</dd>
+<dt>暫定參數</dt><dd>{{.Params}}</dd>
 <dt>缺日</dt><dd>{{if .Gaps}}{{dates .Gaps}}{{else}}無{{end}}</dd>
 <dt>與正式規則的差異</dt><dd>每日重排，不是月頻調整；C3 每日判斷出場，不是月初判斷續抱；損益不含股利</dd>
 <dt>資料來源</dt><dd>臺灣證券交易所 OpenAPI、FinMind</dd>

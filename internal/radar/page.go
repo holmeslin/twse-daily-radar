@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html/template"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +21,7 @@ type SourceLine struct {
 
 // Page 是盤前雷達頁面的全部輸入。Entries 與 Exits 依排序傳入，頁面只顯示前 Shown 檔；ExitTotal 是有事件的總檔數。
 // Excluded 是進場名單的排除統計；EntryStale 為 true 表示資料過期或出場檢查來源不新鮮，名單只供參考。
+// C5Ready 為 false 表示 C5 整段算不出來（名單必然是空的）；C5From 是預計可算的資料日。
 type Page struct {
 	Use, DataDay time.Time
 	Sources      []SourceLine
@@ -30,6 +32,8 @@ type Page struct {
 	Entries      []Entry
 	Excluded     Exclusions
 	EntryStale   bool
+	C5Ready      bool
+	C5From       time.Time
 	Exits        []Exit
 	ExitTotal    int
 	Gaps         []time.Time
@@ -79,13 +83,29 @@ func Render(w io.Writer, p Page) error {
 	for _, r := range p.Holdings {
 		by[r.State] = append(by[r.State], r)
 	}
+	var c5 string
+	if !p.C5Ready {
+		c5 = "融券擁擠今天算不出來，今日不產生進場名單"
+		if p.C5From.After(p.DataDay) {
+			c5 = "融券擁擠尚無法計算（約 " + p.C5From.Format(time.DateOnly) + " 起可算），今日不產生進場名單"
+		}
+		p.Warnings = append(slices.Clone(p.Warnings), Warning{c5})
+	}
 	return pageTmpl.Execute(w, struct {
 		Page
 		Sell, Add, Hold, Unknown []HoldingRow
 		ShownEntries             []Entry
 		ShownExits               []Exit
-		Shown, MaxHoldDays       int
-	}{p, by[Sell], by[Add], by[Hold], by[Unknown], p.Entries[:min(len(p.Entries), Shown)], p.Exits[:min(len(p.Exits), Shown)], Shown, MaxHoldDays})
+		Shown                    int
+		C5Msg, Params            string
+	}{p, by[Sell], by[Add], by[Hold], by[Unknown], p.Entries[:min(len(p.Entries), Shown)], p.Exits[:min(len(p.Exits), Shown)], Shown, c5, params()})
+}
+
+// params 是頁尾的暫定參數，由規則常數產生。
+func params() string {
+	m := func(d decimal.Decimal) string { return "NT$" + d.Shift(-6).String() + "M" }
+	return fmt.Sprintf("C3 門檻 %s、出場 %s、接近出場 %s · C5 排除前 %d%% · 流動性 %s／NT$%s · 一張上限 %s · 加買後單檔上限 %s · 持有上限 %d 個交易日",
+		Theta.StringFixed(2), C3Exit.StringFixed(2), C3Near.StringFixed(2), CrowdedPct, m(minAvgValue), minClose, m(maxLotValue), m(addCap), MaxHoldDays)
 }
 
 // money 回傳四捨五入到元、有千分位與正負號的金額；零不加正負號。
