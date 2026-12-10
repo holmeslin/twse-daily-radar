@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -104,17 +105,17 @@ func Record(manifest string, e Entry) error {
 	return f.Close()
 }
 
-// Seen maps each URL recorded in manifest to its latest sha256. A missing
-// manifest means nothing has been stored yet.
-func Seen(manifest string) (map[string]string, error) {
-	seen := map[string]string{}
+// SameRun is how far apart two sources' fetches can be and still belong to one
+// snapshot run.
+const SameRun = 10 * time.Minute
+
+// entries parses every manifest line in file order.
+func entries(manifest string) ([]Entry, error) {
 	b, err := os.ReadFile(manifest)
-	if errors.Is(err, os.ErrNotExist) {
-		return seen, nil
-	}
 	if err != nil {
 		return nil, err
 	}
+	var es []Entry
 	for i, line := range bytes.Split(b, []byte("\n")) {
 		if len(bytes.TrimSpace(line)) == 0 {
 			continue
@@ -123,9 +124,49 @@ func Seen(manifest string) (map[string]string, error) {
 		if err := json.Unmarshal(line, &e); err != nil {
 			return nil, fmt.Errorf("%s line %d: %w", manifest, i+1, err)
 		}
+		es = append(es, e)
+	}
+	return es, nil
+}
+
+// Seen maps each URL recorded in manifest to its latest sha256. A missing
+// manifest means nothing has been stored yet.
+func Seen(manifest string) (map[string]string, error) {
+	seen := map[string]string{}
+	es, err := entries(manifest)
+	if errors.Is(err, os.ErrNotExist) {
+		return seen, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range es {
 		seen[e.URL] = e.SHA256
 	}
 	return seen, nil
+}
+
+// Versions returns every manifest line of source, oldest FirstSeen first. A
+// missing manifest is an error: callers read history, not first-run state.
+func Versions(manifest, source string) ([]Entry, error) {
+	es, err := entries(manifest)
+	if err != nil {
+		return nil, err
+	}
+	vs := slices.DeleteFunc(es, func(e Entry) bool { return e.Source != source })
+	slices.SortStableFunc(vs, func(a, b Entry) int { return a.FirstSeen.Compare(b.FirstSeen) })
+	return vs, nil
+}
+
+// AsOf returns the last version in vs (sorted by Versions) first seen no later
+// than t, and false when t is before the first one.
+func AsOf(vs []Entry, t time.Time) (Entry, bool) {
+	for i := len(vs) - 1; i >= 0; i-- {
+		if !vs[i].FirstSeen.After(t) {
+			return vs[i], true
+		}
+	}
+	return Entry{}, false
 }
 
 // Read returns the raw body stored under root/source/<sha256>.json.gz.

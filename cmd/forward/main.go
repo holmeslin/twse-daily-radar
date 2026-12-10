@@ -6,9 +6,7 @@
 package main
 
 import (
-	"bufio"
 	"encoding/csv"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -22,9 +20,6 @@ import (
 	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
 )
 
-// sameRun is how far apart two fetches of one snapshot run can be.
-const sameRun = 10 * time.Minute
-
 func main() {
 	root := flag.String("official", "raw/openapi", "raw store of the daily OpenAPI snapshots")
 	manifest := flag.String("official-manifest", "data/manifest.jsonl", "manifest of the daily snapshots")
@@ -36,26 +31,12 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	f, err := os.Open(*manifest)
+	notices, err := rawstore.Versions(*manifest, "twse_exdiv_notice")
 	if err != nil {
 		log.Fatal(err)
 	}
-	defer f.Close()
-	var notices, tables []rawstore.Entry
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		var e rawstore.Entry
-		if err := json.Unmarshal(sc.Bytes(), &e); err != nil {
-			log.Fatal(err)
-		}
-		switch e.Source {
-		case "twse_exdiv_notice":
-			notices = append(notices, e)
-		case "twse_price_limits":
-			tables = append(tables, e)
-		}
-	}
-	if err := sc.Err(); err != nil {
+	tables, err := rawstore.Versions(*manifest, "twse_price_limits")
+	if err != nil {
 		log.Fatal(err)
 	}
 
@@ -64,13 +45,8 @@ func main() {
 	counts := map[bool]int{}
 	for _, t := range tables {
 		// The notice as it stood in the same run: the latest version first seen no later than shortly after t.
-		var n *rawstore.Entry
-		for i := range notices {
-			if !notices[i].FirstSeen.After(t.FirstSeen.Add(sameRun)) {
-				n = &notices[i]
-			}
-		}
-		if n == nil {
+		n, ok := rawstore.AsOf(notices, t.FirstSeen.Add(rawstore.SameRun))
+		if !ok {
 			continue
 		}
 		nb, err := rawstore.Read(*root, n.Source, n.SHA256)
