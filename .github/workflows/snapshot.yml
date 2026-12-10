@@ -58,7 +58,7 @@ jobs:
           if [ "$DRY_RUN" = "true" ]; then
             go run ./cmd/snapshot -dry-run
           else
-            go run ./cmd/snapshot -raw raw/openapi -manifest pub/data/manifest.jsonl
+            go run ./cmd/snapshot -raw raw/openapi -manifest pub/data/manifest.jsonl -status raw/status/sources.json
           fi
 
       # 對帳結果由原始資料推導而來，跟原始資料一起只放私有庫。
