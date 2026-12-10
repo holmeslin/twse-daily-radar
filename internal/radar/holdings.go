@@ -126,7 +126,7 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 	}
 	out := make([]HoldingRow, 0, len(hs))
 	for _, h := range hs {
-		r := HoldingRow{Holding: h, Name: m.Names[h.Code], Days: len(m.Holidays.Between(h.FirstBuy, use)) - 1}
+		r := HoldingRow{Holding: h, Name: m.Names[h.Code], Days: max(0, len(m.Holidays.Between(h.FirstBuy, use))-1)}
 		s, ok := m.Series[h.Code]
 		n := len(s.Dates)
 		if ok && n > 0 && s.Close[n-1].IsPositive() {
@@ -136,7 +136,7 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 			r.PnLOK = true
 		}
 		r.Notes = notes(s, h.FirstBuy, use)
-		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), m.LastDay, fresh, staleSources, exitBy[h.Code], slices.Contains(entries, h.Code))
+		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), m.LastDay, use, fresh, staleSources, exitBy[h.Code], slices.Contains(entries, h.Code))
 		out = append(out, r)
 	}
 	rank := [...]int{Unknown: 3, Sell: 0, Add: 1, Hold: 2}
@@ -146,7 +146,7 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 	return out
 }
 
-func classify(h Holding, s daily.Series, days int, covered bool, lastDay time.Time, fresh bool, staleSources []string, e Exit, entry bool) (State, []string) {
+func classify(h Holding, s daily.Series, days int, covered bool, lastDay, use time.Time, fresh bool, staleSources []string, e Exit, entry bool) (State, []string) {
 	var unknown []string
 	n := len(s.Dates)
 	switch {
@@ -156,6 +156,9 @@ func classify(h Holding, s daily.Series, days int, covered bool, lastDay time.Ti
 		unknown = append(unknown, "最新一天缺資料")
 	case slices.ContainsFunc(s.Untrusted, lastDay.Equal):
 		unknown = append(unknown, "還原價不可信")
+	}
+	if h.FirstBuy.After(use) {
+		unknown = append(unknown, "首次買進日晚於預期使用日")
 	}
 	if !fresh {
 		unknown = append(unknown, "資料過期")

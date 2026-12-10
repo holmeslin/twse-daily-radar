@@ -127,6 +127,12 @@ func TestClassify(t *testing.T) {
 	if r := by["9002"]; r.Days != 2 || r.Name != "虛構加買" {
 		t.Errorf("9002 Days = %d、Name = %q，要 2 與虛構加買", r.Days, r.Name)
 	}
+	future := h("9002", "其他")
+	future.FirstBuy = ymd("2026-12-23")
+	if r := Classify([]Holding{future}, m, use, true, nil, nil, entries)[0]; r.State != Unknown || r.Days != 0 ||
+		!slices.Contains(r.Reasons, "首次買進日晚於預期使用日") {
+		t.Errorf("首次買進日晚於預期使用日：%v %v Days=%d，要無法判斷且 Days=0", r.State, r.Reasons, r.Days)
+	}
 	if r := by["9007"]; !slices.Contains(r.Notes, "股數可能需要更新") {
 		t.Errorf("9007 Notes = %v，要含股數可能需要更新", r.Notes)
 	}
