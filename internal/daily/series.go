@@ -24,8 +24,11 @@ type Series struct {
 	ShortOK               []bool // 該日融券餘額有值
 	Partial               []bool // 該日是 Partial 補回的缺日
 	Events                []Event
-	Untrusted             []time.Time // 還原價不可信的日子：Partial 補回的日子，以及公司行動前一日收盤缺漏的日子
-	Gaps                  []time.Time // 這一檔的缺日（交給 Splice 的 gaps，已排序）
+	// Untrusted 是還原價不可信的日子：預告表當天有這一檔事件的 Partial 日，
+	// 以及缺日之後第一個有成交、而且缺日前最後一筆（不含）到當天之間預告表有這一檔事件，
+	// 或這一檔有任何一天不在日成交表上（減資、分割常伴隨暫停交易）的日子。
+	Untrusted []time.Time
+	Gaps      []time.Time // 這一檔的缺日（交給 Splice 的 gaps，已排序）
 	// VolumeChecked 是歷史與快照都有、比過成交股數的日子；VolumeMismatch 是其中成交股數不同的日子。
 	VolumeChecked, VolumeMismatch []time.Time
 }
@@ -48,10 +51,12 @@ func (s *Series) add(d time.Time, close, high decimal.Decimal, vol, val, short i
 // 沒有時前收取序列上一筆正的收盤、參考價用收盤 − 漲跌。表上沒有前一日價格、前一個時段也沒有成交時不偵測。
 //
 // gaps 是缺日（Collect 的 gaps），必須另外包含 FinMind 最後一天與第一個快照日之間的交易日。
-// 缺日沒有收盤可比，參考價與前收的差距跨了一個以上的交易時段，不能當成公司行動：
-//   - 缺日（或沒有這一檔的 Partial）之後第一個有成交的日子不偵測，直接列入 Untrusted。
-//   - 缺日只有 Partial 補回的收盤時，Partial 那天本身列入 Untrusted（當天的公司行動看不到）；
-//     之後第一個有成交的日子照常偵測，偵測到公司行動才列入 Untrusted。
+// 缺日沒有收盤可比，參考價與前收的差距跨了一個以上的交易時段，不能當成公司行動。
+// 缺日期間的公司行動只能靠除權息預告表（noticed）得知，沒有列在表上的就當作沒有：
+//   - 缺日（或沒有這一檔的 Partial）之後第一個有成交的日子不偵測；缺日前序列最後一筆（不含）
+//     到當天（含）之間，預告表有任何一天有這一檔，或這一檔有任何一天不在表上時，列入 Untrusted。
+//   - 缺日只有 Partial 補回的收盤時不偵測（當天的公司行動看不到），預告表當天有這一檔時列入 Untrusted；
+//     之後第一個有成交的日子照常偵測。
 func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShort map[time.Time]int64, days []Day, gaps []time.Time, noticed func(code string, d time.Time) bool) (Series, error) {
 	s := Series{Code: code}
 	idx := make(map[time.Time]int, len(hist))
@@ -79,9 +84,33 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 		}
 		return i < len(gaps) && gaps[i].Before(to)
 	}
-	// missed：上一個有成交的日子之後有沒有收盤的缺日，留到這一檔下一個收盤為正的日子才用掉；
-	// partial：之後有 Partial 補回的缺日，留到下一個偵測過的日子。中間暫停交易的日子都不清除。
-	missed, partial := false, false
+	// missed：上一個有成交的日子之後有沒有收盤的缺日，留到這一檔下一個收盤為正的日子才用掉，
+	// 中間暫停交易的日子不清除；since 是 missed 成立時序列的最後一筆，預告表從它的隔天查起。
+	missed := false
+	var since time.Time
+	setMissed := func() {
+		if missed {
+			return
+		}
+		missed = true
+		switch {
+		case len(s.Dates) > 0:
+			since = s.Dates[len(s.Dates)-1]
+		case len(gaps) > 0:
+			since = gaps[0].AddDate(0, 0, -1) // 序列還沒有任何一筆：從最早的缺日查起
+		}
+	}
+	// noticedSince 回報 since（不含）到 d（含）之間預告表有沒有這一檔。
+	noticedSince := func(d time.Time) bool {
+		for x := since.AddDate(0, 0, 1); !since.IsZero() && x.Before(d); x = x.AddDate(0, 0, 1) {
+			if noticed(code, x) {
+				return true
+			}
+		}
+		return noticed(code, d)
+	}
+	// absent：序列最後一筆之後這一檔有沒有哪天不在表上；序列還沒有任何一筆時（新上市）不算。
+	absent := false
 	// traded：這一檔上一個交易時段有沒有正的收盤（暫停交易、沒有成交都算沒有）。
 	traded := len(s.Close) > 0 && s.Close[len(s.Close)-1].IsPositive()
 	prevDate := last
@@ -108,26 +137,32 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 			continue
 		}
 		if gapIn(prevDate, d.Date) {
-			missed = true
+			setMissed()
 		}
 		prevDate = d.Date
 		if !ok {
 			if d.Partial {
-				missed = true // 補回的缺日沒有這一檔的收盤
+				setMissed() // 補回的缺日沒有這一檔的收盤
 			}
 			traded = false
+			absent = absent || len(s.Dates) > 0
 			continue // 當天沒有這一檔（暫停交易等），不是缺日，前收沿用上一筆
 		}
 		short, shortOK := d.Short[code]
 		switch {
 		case d.Partial:
-			partial = true // Partial 沒有漲跌與參考價，不偵測；當天的公司行動看不到，列入 Untrusted
-			s.Untrusted = append(s.Untrusted, d.Date)
+			// Partial 沒有漲跌與參考價，不偵測；當天的公司行動看不到，預告表有這一檔時列入 Untrusted
+			if noticed(code, d.Date) {
+				s.Untrusted = append(s.Untrusted, d.Date)
+			}
 		case missed && !r.Close.IsPositive():
 			// 沒有成交，不偵測，旗標留給下一個有成交的日子
 		case missed:
-			s.Untrusted = append(s.Untrusted, d.Date)
-			missed, partial = false, false
+			// 前收跨了缺日，不偵測
+			if absent || noticedSince(d.Date) {
+				s.Untrusted = append(s.Untrusted, d.Date)
+			}
+			missed = false
 		default:
 			// 漲跌停表有前一日價格時用交易所自己的值：前一個時段沒有成交時，它不是序列上一筆收盤。
 			// 表上沒有前一日價格（前一個時段沒有成交時就是空的）、前一個時段也沒有成交時，前收不可靠，不偵測。
@@ -141,18 +176,16 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 			if e, hit := Detect(code, d.Date, pc, ref, noticed(code, d.Date)); detect && hit {
 				s.Events = append(s.Events, e)
 				acts = append(acts, e.Action)
-				if partial {
-					s.Untrusted = append(s.Untrusted, d.Date)
-				}
 			}
-			// 沒有成交的日子也可以清除：prev 仍是 Partial 的收盤，這一天的參考價已經和它比過。
-			partial = false
 		}
 		s.add(d.Date, r.Close, r.High, r.Volume, r.Value, short, shortOK, d.Partial)
 		if r.Close.IsPositive() {
 			prev = r.Close
 		}
 		traded = r.Close.IsPositive()
+		if !missed { // 缺日旗標還在（缺日後沒有成交）時，暫停紀錄要留給下一個有成交的日子
+			absent = false
+		}
 	}
 	bs := make([]backtest.Bar, len(s.Dates))
 	for i := range bs {

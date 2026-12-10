@@ -91,6 +91,11 @@ func (f fixture) lists(when time.Time) {
 	f.openapi(srcNotice, `[{"Date":"1151218","Code":"9001"}]`, when)
 }
 
+// notice 另放一版除權息預告：code 在 date 有事件。
+func (f fixture) notice(code, date string, when time.Time) {
+	f.openapi(srcNotice, fmt.Sprintf(`[{"Date":%q,"Code":%q}]`, roc(day(date)), code), when)
+}
+
 func (f fixture) load() Market {
 	f.t.Helper()
 	// 休市日檔不存在，只扣週末。
@@ -167,8 +172,8 @@ func TestLoadNoLimitsOnLastDay(t *testing.T) {
 	}
 }
 
-// 9002 的 FinMind 歷史比別檔早一天結束：那一天對 9002 是缺日，第一個快照日不偵測、列為不可信。
-// 全市場的缺日清單不受影響。
+// 9002 的 FinMind 歷史比別檔早一天結束：那一天對 9002 是缺日，第一個快照日不偵測；
+// 預告表那一天沒有 9002，不列為不可信。全市場的缺日清單不受影響。
 func TestLoadPerCodeHistoryGap(t *testing.T) {
 	f := newFixture(t)
 	f.hist("9001", "2026-12-14", "2026-12-15", "2026-12-16")
@@ -185,11 +190,21 @@ func TestLoadPerCodeHistoryGap(t *testing.T) {
 		t.Fatalf("9001 不可信 %v", s.Untrusted)
 	}
 	s := m.Series["9002"]
-	if len(s.Dates) != 4 || len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-12-17")}) {
+	if len(s.Dates) != 4 || len(s.Events) != 0 || len(s.Untrusted) != 0 {
 		t.Fatalf("9002：%d 筆、事件 %v、不可信 %v", len(s.Dates), s.Events, s.Untrusted)
 	}
 	if !slices.Equal(s.Gaps, []time.Time{day("2026-12-16")}) || len(m.Series["9001"].Gaps) != 0 {
 		t.Fatalf("逐檔缺日：9002 %v，9001 %v", s.Gaps, m.Series["9001"].Gaps)
+	}
+
+	// 預告表在缺日那天有 9002：缺日後第一個有成交的日子列為不可信，9001 不受影響。
+	f.notice("9002", "2026-12-16", at("2026-12-18", 15, 0))
+	m = f.load()
+	if s := m.Series["9002"]; !slices.Equal(s.Untrusted, []time.Time{day("2026-12-17")}) {
+		t.Fatalf("9002 不可信 %v", s.Untrusted)
+	}
+	if s := m.Series["9001"]; len(s.Untrusted) != 0 {
+		t.Fatalf("9001 不可信 %v", s.Untrusted)
 	}
 }
 
@@ -207,9 +222,62 @@ func TestLoadGapBeforeFirstSnapshot(t *testing.T) {
 		t.Fatalf("Gaps=%v", m.Gaps)
 	}
 	for code, s := range m.Series {
-		if len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-12-16")}) {
+		if len(s.Events) != 0 || len(s.Untrusted) != 0 {
 			t.Fatalf("%s：事件 %v、不可信 %v", code, s.Events, s.Untrusted)
 		}
+	}
+
+	// 預告表在漏掉的那天有 9001：只有 9001 列為不可信。
+	f.notice("9001", "2026-12-15", at("2026-12-17", 15, 0))
+	m = f.load()
+	if s := m.Series["9001"]; !slices.Equal(s.Untrusted, []time.Time{day("2026-12-16")}) {
+		t.Fatalf("9001 不可信 %v", s.Untrusted)
+	}
+	if s := m.Series["9002"]; len(s.Untrusted) != 0 {
+		t.Fatalf("9002 不可信 %v", s.Untrusted)
+	}
+}
+
+// 第一個快照日 12-16 的漲跌停表補回 12-15 的 Partial：FirstSnapshot 是 12-16，不是 Partial 那天。
+func TestLoadFirstSnapshot(t *testing.T) {
+	f := newFixture(t)
+	f.hist("9001", "2026-12-11", "2026-12-14")
+	f.hist("9002", "2026-12-11", "2026-12-14")
+	f.snapshot("2026-12-16", "2026-12-15")
+	f.snapshot("2026-12-17", "2026-12-16")
+	f.lists(at("2026-12-17", 14, 3))
+
+	m := f.load()
+	if s := m.Series["9001"]; !slices.Equal(s.Partial, []bool{false, false, true, false, false}) {
+		t.Fatalf("Partial %v", s.Partial)
+	}
+	if !m.FirstSnapshot.Equal(day("2026-12-16")) {
+		t.Fatalf("FirstSnapshot=%v", m.FirstSnapshot)
+	}
+}
+
+// 快照漏了 12-16，隔天的漲跌停表補回 Partial：預告表在那天有 9001 時，只有 9001 的 Partial 那天不可信。
+func TestLoadPartialNoticed(t *testing.T) {
+	f := newFixture(t)
+	f.hist("9001", "2026-12-14", "2026-12-15")
+	f.hist("9002", "2026-12-14", "2026-12-15")
+	f.snapshot("2026-12-15", "2026-12-14")
+	f.snapshot("2026-12-17", "2026-12-16")
+	f.lists(at("2026-12-17", 14, 3))
+
+	m := f.load()
+	for code, s := range m.Series {
+		if !slices.Equal(s.Partial, []bool{false, false, true, false}) || len(s.Untrusted) != 0 {
+			t.Fatalf("%s：Partial %v、不可信 %v", code, s.Partial, s.Untrusted)
+		}
+	}
+	f.notice("9001", "2026-12-16", at("2026-12-17", 15, 0))
+	m = f.load()
+	if s := m.Series["9001"]; !slices.Equal(s.Untrusted, []time.Time{day("2026-12-16")}) {
+		t.Fatalf("9001 不可信 %v", s.Untrusted)
+	}
+	if s := m.Series["9002"]; len(s.Untrusted) != 0 {
+		t.Fatalf("9002 不可信 %v", s.Untrusted)
 	}
 }
 
@@ -231,7 +299,7 @@ func TestLoadGapInsideSnapshots(t *testing.T) {
 	if s := m.Series["9001"]; len(s.Untrusted) != 0 || len(s.Dates) != 5 {
 		t.Fatalf("9001：%d 筆、不可信 %v", len(s.Dates), s.Untrusted)
 	}
-	if s := m.Series["9002"]; len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-12-17")}) {
+	if s := m.Series["9002"]; len(s.Events) != 0 || len(s.Untrusted) != 0 {
 		t.Fatalf("9002：事件 %v、不可信 %v", s.Events, s.Untrusted)
 	}
 }

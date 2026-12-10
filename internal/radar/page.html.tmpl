@@ -52,6 +52,7 @@ tr:last-child td { border-bottom: 0; }
 .down { color: var(--down); }
 .none, .note { color: var(--muted); }
 .note { margin-top: 8px; font-size: 13px; }
+.note + .scroll { margin-top: 8px; }
 footer { color: var(--muted); font-size: 13px; }
 footer dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 footer dd { margin: 0; }
@@ -103,9 +104,9 @@ footer p { margin-top: 12px; }
 <h3>建議加買<span class="tag">未驗證</span></h3>
 {{- if .Add}}
 <div class="scroll"><table>
-<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">損益</th></tr></thead>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">已過交易日</th><th scope="col" class="num">損益</th></tr></thead>
 {{- range .Add}}
-<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}</tr>
+<tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}{{with .Notes}}<span class="sub">{{join . "、"}}</span>{{end}}</td>{{with .Entry}}<td class="num">{{score .Near}}</td><td class="num">{{if .SignalOK}}{{.SignalDays}}{{else}}—{{end}}</td>{{else}}<td class="num">—</td><td class="num">—</td>{{end}}{{template "pnl" .}}</tr>
 {{- end}}
 </table></div>
 {{- else}}
@@ -145,7 +146,26 @@ footer p { margin-top: 12px; }
 <section class="pair">
 <div>
 <h2>全市場進場 {{.Shown}} 檔<span class="tag">未驗證</span></h2>
-<p class="none">C3 在第三段實作，C1 在第四段實作 · C2：缺資料</p>
+{{- if .EntryStale}}
+<p class="note">資料過期或出場檢查來源不新鮮，名單僅供參考</p>
+{{- end}}
+{{- if .ShownEntries}}
+<div class="scroll"><table id="entries">
+<thead><tr><th scope="col" class="num">#</th><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">訊號日</th><th scope="col" class="num">已過交易日</th></tr></thead>
+{{- range $i, $e := .ShownEntries}}
+<tr><td class="num">{{inc $i}}</td><td>{{$e.Code}}</td><td>{{$e.Name}}</td><td>{{$e.Rule}}</td><td class="num">{{score $e.Near}}</td>{{if $e.SignalOK}}<td class="num">{{date $e.Signal}}</td><td class="num">{{$e.SignalDays}}</td>{{else}}<td class="num">—</td><td class="num">—</td>{{end}}</tr>
+{{- end}}
+</table></div>
+<p class="note">共 {{len .Entries}} 檔合格，顯示前 {{len .ShownEntries}} 檔</p>
+{{- else if .C5Msg}}
+<p class="none">{{.C5Msg}}</p>
+{{- else}}
+<p class="none">無</p>
+{{- end}}
+{{- with excluded .Excluded}}
+<p class="note">{{.}}</p>
+{{- end}}
+<p class="note">C1 在第四段實作 · C2：缺資料</p>
 </div>
 <div>
 <h2>全市場出場 {{.Shown}} 檔</h2>
@@ -164,9 +184,9 @@ footer p { margin-top: 12px; }
 </section>
 <footer>
 <dl>
-<dt>暫定參數</dt><dd>持有上限 {{.MaxHoldDays}} 個交易日</dd>
+<dt>暫定參數</dt><dd>{{.Params}}</dd>
 <dt>缺日</dt><dd>{{if .Gaps}}{{dates .Gaps}}{{else}}無{{end}}</dd>
-<dt>與正式規則的差異</dt><dd>每日重排，不是月頻調整；損益不含股利</dd>
+<dt>與正式規則的差異</dt><dd>每日重排，不是月頻調整；C3 每日判斷出場，不是月初判斷續抱；損益不含股利</dd>
 <dt>資料來源</dt><dd>臺灣證券交易所 OpenAPI、FinMind</dd>
 </dl>
 <p>設計依 unslop（heydamir/unslop，CC BY 4.0）</p>

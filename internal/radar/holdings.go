@@ -102,9 +102,10 @@ func (s State) String() string {
 }
 
 // HoldingRow 是一檔持股的判斷結果。Days 是 FirstBuy 到預期使用日的交易日數（FirstBuy 當天算 0）。
-// 損益用最新未還原收盤；算不出來時 PnLOK 為 false。
+// 損益用最新未還原收盤；算不出來時 PnLOK 為 false。Entry 在進場名單裡時指向該列的複本，否則為 nil。
 type HoldingRow struct {
 	Holding
+	Entry          *Entry
 	Name           string
 	State          State
 	Reasons, Notes []string
@@ -119,10 +120,12 @@ const MaxHoldDays = 40
 // addCap 是加買一張後單檔市值的上限。
 var addCap = decimal.NewFromInt(1_000_000)
 
-// Classify 依序判斷每檔持股：資料面的無法判斷、建議賣出、規則尚未實作的無法判斷、
-// 出場來源不新鮮的無法判斷、建議加買、續抱。staleSources 是有警示的出場檢查來源名稱。
+// Classify 依序判斷每檔持股：資料面的無法判斷、建議賣出（出場事件、持有天數上限、C3 的 NEAR 跌破 C3Exit）、
+// 規則算不出來或尚未實作的無法判斷、出場來源不新鮮的無法判斷、建議加買（代號在 entries 裡）、續抱。
+// staleSources 是有警示的出場檢查來源名稱；entries 是頁面顯示的進場名單。
+// crowded 是 C5 融券擁擠的代號，computable 是 C5 算得出來的代號；computable 為 nil 表示沒算，不加註記。
 // 結果依狀態（賣出、加買、續抱、無法判斷）再依代號排序。
-func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSources []string, exits []Exit, entries []string) []HoldingRow {
+func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSources []string, exits []Exit, entries []Entry, crowded, computable map[string]bool) []HoldingRow {
 	exitBy := map[string]Exit{}
 	for _, e := range exits {
 		exitBy[e.Code] = e
@@ -142,9 +145,27 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 			r.PnLPct = c.Div(h.AvgCost).Sub(decimal.NewFromInt(1))
 			r.PnLOK = true
 		}
+		var c3 C3
+		var c3Why string
+		if h.Rule == "C3" {
+			c3, c3Why = C3Of(s)
+		}
 		r.Notes = notes(s, h.FirstBuy, use)
+		if h.Rule == "C3" && c3Why == "" && !c3.Near.LessThan(C3Exit) && c3.Near.LessThan(C3Near) {
+			r.Notes = append(r.Notes, "接近出場 · 未驗證")
+		}
+		if crowded[h.Code] {
+			r.Notes = append(r.Notes, "融券擁擠 · 未驗證")
+		}
+		if computable != nil && !computable[h.Code] {
+			r.Notes = append(r.Notes, "融券擁擠算不出來")
+		}
+		if i := slices.IndexFunc(entries, func(e Entry) bool { return e.Code == h.Code }); i >= 0 {
+			e := entries[i]
+			r.Entry = &e
+		}
 		_, listed := listing.On(periods[h.Code], use)
-		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), listed, m.LastDay, use, fresh, staleSources, exitBy[h.Code], slices.Contains(entries, h.Code))
+		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), listed, m.LastDay, use, fresh, staleSources, exitBy[h.Code], r.Entry != nil, c3, c3Why)
 		out = append(out, r)
 	}
 	rank := [...]int{Unknown: 3, Sell: 0, Add: 1, Hold: 2}
@@ -154,7 +175,7 @@ func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSour
 	return out
 }
 
-func classify(h Holding, s daily.Series, days int, covered, listed bool, lastDay, use time.Time, fresh bool, staleSources []string, e Exit, entry bool) (State, []string) {
+func classify(h Holding, s daily.Series, days int, covered, listed bool, lastDay, use time.Time, fresh bool, staleSources []string, e Exit, entry bool, c3 C3, c3Why string) (State, []string) {
 	var unknown []string
 	n := len(s.Dates)
 	switch {
@@ -188,12 +209,17 @@ func classify(h Holding, s daily.Series, days int, covered, listed bool, lastDay
 	if (h.Rule == "C1" || h.Rule == "C3") && days >= MaxHoldDays {
 		sell = append(sell, fmt.Sprintf("持有達 %d 個交易日 · 未驗證", MaxHoldDays))
 	}
+	if h.Rule == "C3" && c3Why == "" && c3.Near.LessThan(C3Exit) {
+		sell = append(sell, "NEAR 跌破 "+C3Exit.StringFixed(2)+" · 未驗證")
+	}
 	if len(sell) > 0 {
 		return Sell, sell
 	}
-	// 第三、四段實作 C1、C3 後移除。
-	if h.Rule == "C1" || h.Rule == "C3" {
-		return Unknown, []string{h.Rule + " 尚未實作"}
+	switch {
+	case h.Rule == "C1": // 第四段實作 C1 後移除。
+		return Unknown, []string{"C1 尚未實作"}
+	case h.Rule == "C3" && c3Why != "":
+		return Unknown, []string{"C3 算不出來：" + c3Why}
 	}
 	if len(staleSources) > 0 {
 		return Unknown, []string{"來源 " + strings.Join(staleSources, "、") + " 不新鮮，出場檢查不完整"}

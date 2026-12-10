@@ -52,6 +52,7 @@ tr:last-child td { border-bottom: 0; }
 .down { color: var(--down); }
 .none, .note { color: var(--muted); }
 .note { margin-top: 8px; font-size: 13px; }
+.note + .scroll { margin-top: 8px; }
 footer { color: var(--muted); font-size: 13px; }
 footer dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
 footer dd { margin: 0; }
@@ -91,8 +92,9 @@ footer p { margin-top: 12px; }
 <div>
 <h3>建議加買<span class="tag">未驗證</span></h3>
 <div class="scroll"><table>
-<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">損益</th></tr></thead>
-<tr><td>9002</td><td>乙</td><td>C1</td><td class="num"><span class="up">&#43;2,000</span><span class="pct">&#43;2.0%</span></td></tr>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">已過交易日</th><th scope="col" class="num">損益</th></tr></thead>
+<tr><td>9002</td><td>乙</td><td>C3</td><td class="num">0.976</td><td class="num">—</td><td class="num"><span class="up">&#43;2,000</span><span class="pct">&#43;2.0%</span></td></tr>
+<tr><td>9005</td><td>戊</td><td>C3<span class="sub">融券擁擠 · 未驗證</span></td><td class="num">0.999</td><td class="num">7</td><td class="num"><span class="down">-300</span><span class="pct">-0.3%</span></td></tr>
 </table></div>
 </div>
 </div>
@@ -115,7 +117,27 @@ footer p { margin-top: 12px; }
 <section class="pair">
 <div>
 <h2>全市場進場 15 檔<span class="tag">未驗證</span></h2>
-<p class="none">C3 在第三段實作，C1 在第四段實作 · C2：缺資料</p>
+<div class="scroll"><table id="entries">
+<thead><tr><th scope="col" class="num">#</th><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">分數</th><th scope="col" class="num">訊號日</th><th scope="col" class="num">已過交易日</th></tr></thead>
+<tr><td class="num">1</td><td>9051</td><td>候選00</td><td>C3</td><td class="num">1.000</td><td class="num">2026-12-01</td><td class="num">6</td></tr>
+<tr><td class="num">2</td><td>9052</td><td>候選01</td><td>C3</td><td class="num">0.999</td><td class="num">2026-12-01</td><td class="num">7</td></tr>
+<tr><td class="num">3</td><td>9053</td><td>候選02</td><td>C3</td><td class="num">0.978</td><td class="num">2026-12-01</td><td class="num">8</td></tr>
+<tr><td class="num">4</td><td>9054</td><td>候選03</td><td>C3</td><td class="num">0.977</td><td class="num">2026-12-01</td><td class="num">9</td></tr>
+<tr><td class="num">5</td><td>9055</td><td>候選04</td><td>C3</td><td class="num">0.976</td><td class="num">—</td><td class="num">—</td></tr>
+<tr><td class="num">6</td><td>9056</td><td>候選05</td><td>C3</td><td class="num">0.975</td><td class="num">2026-12-01</td><td class="num">11</td></tr>
+<tr><td class="num">7</td><td>9057</td><td>候選06</td><td>C3</td><td class="num">0.974</td><td class="num">2026-12-01</td><td class="num">12</td></tr>
+<tr><td class="num">8</td><td>9058</td><td>候選07</td><td>C3</td><td class="num">0.973</td><td class="num">2026-12-01</td><td class="num">13</td></tr>
+<tr><td class="num">9</td><td>9059</td><td>候選08</td><td>C3</td><td class="num">0.972</td><td class="num">2026-12-01</td><td class="num">14</td></tr>
+<tr><td class="num">10</td><td>9060</td><td>候選09</td><td>C3</td><td class="num">0.971</td><td class="num">2026-12-01</td><td class="num">15</td></tr>
+<tr><td class="num">11</td><td>9061</td><td>候選10</td><td>C3</td><td class="num">0.970</td><td class="num">2026-12-01</td><td class="num">16</td></tr>
+<tr><td class="num">12</td><td>9062</td><td>候選11</td><td>C3</td><td class="num">0.969</td><td class="num">2026-12-01</td><td class="num">17</td></tr>
+<tr><td class="num">13</td><td>9063</td><td>候選12</td><td>C3</td><td class="num">0.968</td><td class="num">2026-12-01</td><td class="num">18</td></tr>
+<tr><td class="num">14</td><td>9064</td><td>候選13</td><td>C3</td><td class="num">0.967</td><td class="num">2026-12-01</td><td class="num">19</td></tr>
+<tr><td class="num">15</td><td>9065</td><td>候選14</td><td>C3</td><td class="num">0.966</td><td class="num">2026-12-01</td><td class="num">20</td></tr>
+</table></div>
+<p class="note">共 16 檔合格，顯示前 15 檔</p>
+<p class="note">排除：出場事件 3、最新一天缺資料 4、歷史不足 5、52 週窗缺日過多 6、還原價不可信 7、流動性不足 8、一張超過 100 萬 9、融券擁擠 10</p>
+<p class="note">C1 在第四段實作 · C2：缺資料</p>
 </div>
 <div>
 <h2>全市場出場 15 檔</h2>
@@ -142,9 +164,9 @@ footer p { margin-top: 12px; }
 </section>
 <footer>
 <dl>
-<dt>暫定參數</dt><dd>持有上限 40 個交易日</dd>
+<dt>暫定參數</dt><dd>C3 門檻 0.95、出場 0.85、接近出場 0.90 · C5 排除前 20% · 流動性 NT$50M／NT$10 · 一張上限 NT$1M · 加買後單檔上限 NT$1M · 持有上限 40 個交易日</dd>
 <dt>缺日</dt><dd>2026-11-03、2026-11-17</dd>
-<dt>與正式規則的差異</dt><dd>每日重排，不是月頻調整；損益不含股利</dd>
+<dt>與正式規則的差異</dt><dd>每日重排，不是月頻調整；C3 每日判斷出場，不是月初判斷續抱；損益不含股利</dd>
 <dt>資料來源</dt><dd>臺灣證券交易所 OpenAPI、FinMind</dd>
 </dl>
 <p>設計依 unslop（heydamir/unslop，CC BY 4.0）</p>

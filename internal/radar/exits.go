@@ -34,10 +34,16 @@ func Common(code string) bool {
 // AvgValue 回傳最後 n 個交易日中非 Partial 日的成交金額平均。
 // 有效天數少於 ceil(0.95*n) 時算不出來，回傳 false。
 func AvgValue(s daily.Series, n int) (decimal.Decimal, bool) {
+	return windowMean(s.Value, s.Partial, len(s.Dates), n)
+}
+
+// windowMean 回傳 vals[end-n:end]（不足 n 根時從頭算）中非 Partial 日的平均，兩個切片同長。
+// 有效天數為零或少於 ceil(0.95*n) 時算不出來，回傳 false。
+func windowMean(vals []int64, partial []bool, end, n int) (decimal.Decimal, bool) {
 	var sum, days int64
-	for i := max(0, len(s.Dates)-n); i < len(s.Dates); i++ {
-		if !s.Partial[i] {
-			sum += s.Value[i]
+	for i := max(0, end-n); i < end; i++ {
+		if !partial[i] {
+			sum += vals[i]
 			days++
 		}
 	}
@@ -58,6 +64,21 @@ type Exit struct {
 // avgDays 是均成交金額的窗長，也是 Check 缺日警示的窗長。
 const avgDays = 20
 
+// scope 回傳以預期使用日 use 判斷、仍上市而且有序列的普通股代號，順序不定。
+func scope(m daily.Market, use time.Time) []string {
+	periods := map[string][]listing.Period{}
+	for _, p := range m.Periods {
+		periods[p.Code] = append(periods[p.Code], p)
+	}
+	var codes []string
+	for code := range m.Series {
+		if _, ok := listing.On(periods[code], use); ok && Common(code) {
+			codes = append(codes, code)
+		}
+	}
+	return codes
+}
+
 // Exits 回傳以預期使用日 use 判斷、有出場事件的全部普通股（只含 use 仍上市、且有序列的股票）。
 // 排序：最優先事件的等級，同級依均成交金額由大到小（算不出來的排同級最後），再依代號。
 func Exits(m daily.Market, use time.Time) []Exit {
@@ -75,16 +96,10 @@ func Exits(m daily.Market, use time.Time) []Exit {
 	for _, c := range m.Altered {
 		altered[c] = true
 	}
-	periods := map[string][]listing.Period{}
-	for _, p := range m.Periods {
-		periods[p.Code] = append(periods[p.Code], p)
-	}
 
 	var out []Exit
-	for code, s := range m.Series {
-		if _, ok := listing.On(periods[code], use); !ok || !Common(code) {
-			continue
-		}
+	for _, code := range scope(m, use) {
+		s := m.Series[code]
 		var kinds []ExitKind
 		for _, k := range []struct {
 			kind ExitKind
