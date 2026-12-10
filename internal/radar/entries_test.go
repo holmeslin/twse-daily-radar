@@ -146,6 +146,7 @@ func TestEntriesBoundaries(t *testing.T) {
 		"9037": thin,
 		"9038": partial,
 		"9039": noClose,
+		"9040": mkEntry("100", "0.9", 1_000, 0), // NEAR 不到門檻，流動性也不足：算進流動性不足
 	})
 	entries, ex, crowded, computable := Entries(m, entryUse, nil)
 	if len(crowded) != 0 || computable["9039"] {
@@ -154,7 +155,7 @@ func TestEntriesBoundaries(t *testing.T) {
 	if got, want := entryCodes(entries), []string{"9033", "9035", "9031"}; !slices.Equal(got, want) {
 		t.Errorf("進場 = %v，要 %v", got, want)
 	}
-	if want := (Exclusions{Missing: 2, Illiquid: 3, Expensive: 1}); ex != want {
+	if want := (Exclusions{Missing: 2, Illiquid: 4, Expensive: 1}); ex != want {
 		t.Errorf("Exclusions = %+v，要 %+v", ex, want)
 	}
 }

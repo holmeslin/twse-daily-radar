@@ -255,6 +255,30 @@ func TestClassify(t *testing.T) {
 	}
 }
 
+// NEAR 剛好 0.85 不是跌破：續抱並加註接近出場；剛好 0.90 不算接近出場。
+func TestClassifyNearBoundaries(t *testing.T) {
+	use, last := ymd("2026-12-22"), ymd("2026-12-21")
+	c3 := func(lastAdj string) daily.Series {
+		s := bars(252, flat("100", map[int]string{251: lastAdj}))
+		for i := range s.Dates {
+			s.Dates[i] = last.AddDate(0, 0, i-251)
+		}
+		return s
+	}
+	m := daily.Market{LastDay: last, Series: map[string]daily.Series{"9001": c3("85"), "9002": c3("90")}}
+	var hs []Holding
+	for _, code := range []string{"9001", "9002"} {
+		m.Periods = append(m.Periods, listing.Period{Code: code, From: ymd("2020-01-01")})
+		hs = append(hs, Holding{Code: code, Shares: 1000, FirstBuy: ymd("2026-12-18"), AvgCost: dec("50"), Rule: "C3"})
+	}
+	rows := Classify(hs, m, use, true, nil, nil, nil, nil, nil)
+	for i, want := range []bool{true, false} {
+		if r := rows[i]; r.State != Hold || slices.Contains(r.Notes, "接近出場 · 未驗證") != want {
+			t.Errorf("%s：%v %v，要續抱且接近出場註記為 %v", r.Code, r.State, r.Notes, want)
+		}
+	}
+}
+
 func TestStateString(t *testing.T) {
 	for s, want := range map[State]string{Unknown: "無法判斷", Sell: "建議賣出", Add: "建議加買", Hold: "續抱"} {
 		if got := s.String(); got != want {
