@@ -15,9 +15,9 @@ func ymd(t time.Time) string { return t.Format("2006-01-02") }
 func TestParseStockDayAll(t *testing.T) {
 	// 9002 沒有成交：價格欄是 "--" 或空字串。9003 的成交股數有千分位。
 	body := []byte(`[
-		{"Date":"1151209","Code":"9001","Name":"甲","TradeVolume":"500","TradeValue":"25000","OpeningPrice":"50.00","HighestPrice":"51.00","LowestPrice":"49.00","ClosingPrice":"50.50","Change":"-1.5000","Transaction":"3"},
-		{"Date":"1151209","Code":"9002","Name":"乙","TradeVolume":"0","TradeValue":"0","OpeningPrice":"--","HighestPrice":"--","LowestPrice":"","ClosingPrice":"--","Change":"0.0000","Transaction":"0"},
-		{"Date":"1151209","Code":"9003","Name":"丙","TradeVolume":"1,234,000","TradeValue":"12,340,000","OpeningPrice":"10.00","HighestPrice":"10.50","LowestPrice":"9.90","ClosingPrice":"10.10","Change":"+0.1000","Transaction":"99"}]`)
+		{"Date":"1151209","Code":"9001","Name":"虛構一","TradeVolume":"500","TradeValue":"25000","OpeningPrice":"50.00","HighestPrice":"51.00","LowestPrice":"49.00","ClosingPrice":"50.50","Change":"-1.5000","Transaction":"3"},
+		{"Date":"1151209","Code":"9002","Name":"虛構二","TradeVolume":"0","TradeValue":"0","OpeningPrice":"--","HighestPrice":"--","LowestPrice":"","ClosingPrice":"--","Change":"0.0000","Transaction":"0"},
+		{"Date":"1151209","Code":"9003","Name":"虛構三","TradeVolume":"1,234,000","TradeValue":"12,340,000","OpeningPrice":"10.00","HighestPrice":"10.50","LowestPrice":"9.90","ClosingPrice":"10.10","Change":"+0.1000","Transaction":"99"}]`)
 	day, rows, err := ParseStockDayAll(body)
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +26,7 @@ func TestParseStockDayAll(t *testing.T) {
 		t.Fatalf("got %s、%d 列", ymd(day), len(rows))
 	}
 	a, b, c := rows[0], rows[1], rows[2]
-	if a.Code != "9001" || !a.Change.Equal(n("-1.5")) || !a.Close.Equal(n("50.5")) || a.Volume != 500 || a.Value != 25000 {
+	if a.Code != "9001" || a.Name != "虛構一" || b.Name != "虛構二" || c.Name != "虛構三" || !a.Change.Equal(n("-1.5")) || !a.Close.Equal(n("50.5")) || a.Volume != 500 || a.Value != 25000 {
 		t.Fatalf("9001 = %+v", a)
 	}
 	if !b.Open.IsZero() || !b.High.IsZero() || !b.Low.IsZero() || !b.Close.IsZero() {
@@ -39,8 +39,8 @@ func TestParseStockDayAll(t *testing.T) {
 
 func TestParseStockDayAllMixedDates(t *testing.T) {
 	body := []byte(`[
-		{"Date":"1151209","Code":"9001","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","ClosingPrice":"1","Change":"0"},
-		{"Date":"1151208","Code":"9002","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","ClosingPrice":"1","Change":"0"}]`)
+		{"Date":"1151209","Code":"9001","Name":"虛構一","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","ClosingPrice":"1","Change":"0"},
+		{"Date":"1151208","Code":"9002","Name":"虛構二","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","ClosingPrice":"1","Change":"0"}]`)
 	_, _, err := ParseStockDayAll(body)
 	if err == nil || !strings.Contains(err.Error(), "9002") || !strings.Contains(err.Error(), "Date") {
 		t.Fatalf("err = %v，應指出 9002 的 Date 與其他列不一致", err)
@@ -141,7 +141,7 @@ func TestParseNotice(t *testing.T) {
 // 錯誤只寫代號與欄位名稱，不寫欄位值，之後公開 log 才不會洩漏原始資料。
 func TestParseErrorsOmitValues(t *testing.T) {
 	day := func(close string) []byte {
-		return []byte(`[{"Date":"1151209","Code":"9001","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","ClosingPrice":"` + close + `","Change":"0"}]`)
+		return []byte(`[{"Date":"1151209","Code":"9001","Name":"虛構一","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","ClosingPrice":"` + close + `","Change":"0"}]`)
 	}
 	notice := []byte(`[{"Date":"1151208","Code":"9001","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"abc"}]`)
 	lim := []byte(`[{"Code":"9001","TodayLimitUp":"1","TodayLimitDown":"1","TodayOpeningRefPrice":"1","PreviousDayPrice":"1","LastTradingDay":"1151207"}]`)
@@ -152,7 +152,7 @@ func TestParseErrorsOmitValues(t *testing.T) {
 	}{
 		{"價格不是數字", "9001", "ClosingPrice", "abc", day("abc"), func(b []byte) error { _, _, err := ParseStockDayAll(b); return err }},
 		{"日期不是日期", "9001", "Date", "1159999", []byte(`[{"Date":"1159999","Code":"9001"}]`), func(b []byte) error { _, _, err := ParseStockDayAll(b); return err }},
-		{"缺欄位", "9001", "ClosingPrice", "", []byte(`[{"Date":"1151209","Code":"9001","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","Change":"0"}]`), func(b []byte) error { _, _, err := ParseStockDayAll(b); return err }},
+		{"缺欄位", "9001", "ClosingPrice", "", []byte(`[{"Date":"1151209","Code":"9001","Name":"虛構一","TradeVolume":"1","TradeValue":"1","OpeningPrice":"1","HighestPrice":"1","LowestPrice":"1","Change":"0"}]`), func(b []byte) error { _, _, err := ParseStockDayAll(b); return err }},
 		{"處置期間壞掉", "9003", "DispositionPeriod", "xyz", []byte(`[{"Code":"9003","DispositionPeriod":"xyz"}]`), func(b []byte) error { _, err := ParsePunish(b); return err }},
 		{"融券不是整數", "9001", "融券今日餘額", "1.5x", []byte(`[{"股票代號":"9001","融券前日餘額":"1","融券今日餘額":"1.5x"}]`), func(b []byte) error { _, err := ParseMargin(b); return err }},
 		{"預告表日期壞掉", "9001", "Date", "1159999", []byte(`[{"Date":"1159999","Code":"9001"}]`), func(b []byte) error { _, err := ParseNotice(b); return err }},
