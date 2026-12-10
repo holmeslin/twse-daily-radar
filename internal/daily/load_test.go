@@ -52,14 +52,18 @@ func (f fixture) openapi(source, body string, when time.Time) {
 	f.put(f.official, filepath.Join(f.root, "openapi"), source, "https://example.invalid/"+source, body, when)
 }
 
-// snapshot 模擬 date 當天下午的一次快照：日成交、漲跌停表（推定為 date 當天）、融券。
-func (f fixture) snapshot(date, prev string) {
+// snapshot 模擬 date 當天下午的一次快照：日成交、漲跌停表（推定為 prev 的下一個交易日）、融券。
+// ref 非空時是 9001 的開盤參考價，否則參考價等於收盤。
+func (f fixture) snapshot(date, prev string, ref ...string) {
 	d, p := day(date), day(prev)
 	var sda, lim, mar []string
 	for _, code := range []string{"9001", "9002"} {
-		c := closes[code]
+		c, r := closes[code], closes[code]
+		if code == "9001" && len(ref) > 0 {
+			r = ref[0]
+		}
 		sda = append(sda, fmt.Sprintf(`{"Date":%q,"Code":%q,"TradeVolume":"100","TradeValue":"1000","OpeningPrice":%q,"HighestPrice":%q,"LowestPrice":%q,"ClosingPrice":%q,"Change":"0"}`, roc(d), code, c, c, c, c))
-		lim = append(lim, fmt.Sprintf(`{"Code":%q,"TodayLimitUp":"99","TodayLimitDown":"1","TodayOpeningRefPrice":%q,"PreviousDayPrice":%q,"LastTradingDay":%q}`, code, c, c, roc(p)))
+		lim = append(lim, fmt.Sprintf(`{"Code":%q,"TodayLimitUp":"99","TodayLimitDown":"1","TodayOpeningRefPrice":%q,"PreviousDayPrice":%q,"LastTradingDay":%q}`, code, r, c, roc(p)))
 		mar = append(mar, fmt.Sprintf(`{"股票代號":%q,"融券前日餘額":"3","融券今日餘額":"3"}`, code))
 	}
 	arr := func(rs []string) string { return "[" + strings.Join(rs, ",") + "]" }
@@ -80,7 +84,7 @@ func (f fixture) lists(when time.Time) {
 	f.openapi(srcHalt, `[{"Code":"9002","TradingHaltDate":"1151218","TradingResumptionDate":""}]`, when)
 	f.openapi(srcPunish, `[]`, when)
 	f.openapi(srcAltered, `[{"Code":"9001"}]`, when)
-	f.openapi(srcNotice, `[{"Date":"1151225","Code":"9001"}]`, when)
+	f.openapi(srcNotice, `[{"Date":"1151218","Code":"9001"}]`, when)
 }
 
 func (f fixture) load() Market {
@@ -171,5 +175,47 @@ func TestLoadGapBeforeFirstSnapshot(t *testing.T) {
 		if len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-12-16")}) {
 			t.Fatalf("%s：事件 %v、不可信 %v", code, s.Events, s.Untrusted)
 		}
+	}
+}
+
+// 9002 的歷史到 12-15，9001 到 12-17；快照漏了 12-16，隔天的漲跌停表也對不上，沒有 Partial。
+// FinMind 最新一天（12-17）之前的缺日，對歷史較短的 9002 仍是缺日。
+func TestLoadGapInsideSnapshots(t *testing.T) {
+	f := newFixture(t)
+	f.hist("9001", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17")
+	f.hist("9002", "2026-12-14", "2026-12-15")
+	f.snapshot("2026-12-15", "2026-12-14")
+	f.snapshot("2026-12-17", "2026-12-15")
+	f.snapshot("2026-12-18", "2026-12-17")
+	f.lists(at("2026-12-18", 14, 3))
+
+	m := f.load()
+	if !slices.Equal(m.Gaps, []time.Time{day("2026-12-16")}) {
+		t.Fatalf("Gaps=%v", m.Gaps)
+	}
+	if s := m.Series["9001"]; len(s.Untrusted) != 0 || len(s.Dates) != 5 {
+		t.Fatalf("9001：%d 筆、不可信 %v", len(s.Dates), s.Untrusted)
+	}
+	if s := m.Series["9002"]; len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-12-17")}) {
+		t.Fatalf("9002：事件 %v、不可信 %v", s.Events, s.Untrusted)
+	}
+}
+
+// 9001 在 12-18 的參考價低於前收，預告表有這一天：偵測到的公司行動標為除權息。
+func TestLoadNoticedEvent(t *testing.T) {
+	f := newFixture(t)
+	f.hist("9001", "2026-12-14", "2026-12-15", "2026-12-16")
+	f.hist("9002", "2026-12-14", "2026-12-15", "2026-12-16")
+	f.snapshot("2026-12-17", "2026-12-16")
+	f.snapshot("2026-12-18", "2026-12-17", "49")
+	f.lists(at("2026-12-18", 14, 3))
+
+	m := f.load()
+	es := m.Series["9001"].Events
+	if len(es) != 1 || !es[0].ExDate.Equal(day("2026-12-18")) || es[0].Kind != KindExRight {
+		t.Fatalf("事件 %+v", es)
+	}
+	if len(m.Series["9002"].Events) != 0 {
+		t.Fatalf("9002 不該有事件：%+v", m.Series["9002"].Events)
 	}
 }

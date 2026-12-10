@@ -32,7 +32,7 @@ const (
 // Market 是盤前雷達一次需要的全部逐日資料。
 type Market struct {
 	Series    map[string]Series // 在 LastDay 仍上市的股票
-	Gaps      []time.Time       // FinMind 最後一天之後、LastDay 之前沒有日成交的交易日
+	Gaps      []time.Time       // 第一個快照日前 FinMind 涵蓋的最後一天之後、到 LastDay 之間沒有日成交快照的交易日
 	LastDay   time.Time         // 最後一個有日成交的交易日
 	Status    map[string]rawstore.SourceStatus
 	Halts     []official.Halt // 以下三項取各來源的最新一版
@@ -44,9 +44,9 @@ type Market struct {
 // Load 從私有庫一次載入盤前雷達需要的資料。rawRoot 底下 openapi/ 是每日快照，
 // finmind/ 是 FinMind 回填；休市日檔與狀態檔不存在時分別視為只扣週末、沒有狀態。
 //
-// 每一檔的序列由 FinMind 歷史（取到該檔最後一天）接上每日快照。缺日包含 Collect 的缺日，
-// 以及該檔 FinMind 最後一天到第一個快照日之間的交易日：FinMind 各檔擷取時間不同，
-// 也可能是長期停牌，兩者分不出來，一律當缺日，第一個快照日列為不可信。
+// 每一檔的序列由 FinMind 歷史（取到該檔最後一天）接上每日快照。交給 Splice 的缺日逐檔計算：
+// 該檔 FinMind 最後一天之後、沒有日成交快照的交易日。FinMind 各檔擷取時間不同，
+// 也可能是長期停牌，兩者分不出來，一律當缺日，缺日後第一個有成交的日子列為不可信。
 // FinMind 股利政策裡除權息日晚於該檔最後一天的公司行動捨棄，前向段改由偵測處理，避免調整兩次。
 func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath string) (Market, error) {
 	var m Market
@@ -98,15 +98,31 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 	}
 	cal := slices.SortedFunc(maps.Keys(calSet), time.Time.Compare)
 
-	days, gaps, err := Collect(read, h, h.Next(cal[len(cal)-1]))
+	// 收集兩次：第一次只為了找出第一個快照日（from 在很遠的未來，不列缺日）；
+	// 缺日從 FinMind 在那一天之前涵蓋的最後一天之後算起，不用 FinMind 的最新一天，
+	// 因為個別檔案可能晚幾天才擷取。Partial 只補 from 之後的缺日，所以要再收集一次。
+	days, _, err := Collect(read, h, time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC))
 	if err != nil {
 		return m, err
 	}
 	if len(days) == 0 {
 		return m, fmt.Errorf("%s：沒有日成交快照", officialManifest)
 	}
-	m.Gaps, m.LastDay = gaps, days[len(days)-1].Date
-	first := days[0].Date
+	from := days[0].Date
+	if i, _ := slices.BinarySearchFunc(cal, from, time.Time.Compare); i > 0 {
+		from = h.Next(cal[i-1])
+	}
+	days, m.Gaps, err = Collect(read, h, from)
+	if err != nil {
+		return m, err
+	}
+	m.LastDay = days[len(days)-1].Date
+	traded := map[time.Time]bool{} // 有日成交快照的日子
+	for _, d := range days {
+		if !d.Partial {
+			traded[d.Date] = true
+		}
+	}
 
 	periods, err := Periods(root, officialManifest)
 	if err != nil {
@@ -160,14 +176,12 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 				}
 			}
 		}
-		g := gaps
+		// 這一檔的缺日：歷史最後一天（沒有歷史時是第一個快照日）之後，沒有日成交快照的交易日。
+		start := days[0].Date
 		if len(hist) > 0 {
-			if last := hist[len(hist)-1].Date; last.Before(first) {
-				g = slices.Concat(h.Between(h.Next(last), h.Prev(first)), gaps)
-				slices.SortFunc(g, time.Time.Compare)
-				g = slices.CompactFunc(g, time.Time.Equal)
-			}
+			start = h.Next(hist[len(hist)-1].Date)
 		}
+		g := slices.DeleteFunc(h.Between(start, m.LastDay), func(d time.Time) bool { return traded[d] })
 		s, err := Splice(code, hist, acts, short, days, g, isNoticed)
 		if err != nil {
 			return m, err
