@@ -18,6 +18,12 @@ var Sources = []string{
 	"twse_punish", "twse_altered_trading", "twse_exdiv_notice",
 }
 
+// SourceNames 是來源在警示與頁首顯示的中文名稱。
+var SourceNames = map[string]string{
+	"twse_stock_day_all": "日成交", "twse_price_limits": "漲跌停表", "twse_mi_margn": "融券", "twse_halt": "暫停交易",
+	"twse_punish": "處置", "twse_altered_trading": "變更交易", "twse_exdiv_notice": "除權息預告",
+}
+
 // Warning 是頁首的一則警示。
 type Warning struct{ Text string }
 
@@ -53,9 +59,9 @@ func Check(m daily.Market, use time.Time) (fresh bool, warns []Warning) {
 			continue
 		}
 		if st.LastSuccess.IsZero() {
-			warn("來源 %s：從未成功", s)
+			warn("來源 %s：從未成功", SourceNames[s])
 		} else {
-			warn("來源 %s：最後成功 %s", s, st.LastSuccess.In(Taipei).Format("2006-01-02 15:04"))
+			warn("來源 %s：最後成功 %s", SourceNames[s], st.LastSuccess.In(Taipei).Format("2006-01-02 15:04"))
 		}
 	}
 	if len(m.Gaps) > 0 {

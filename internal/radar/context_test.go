@@ -109,10 +109,10 @@ func TestCheckSources(t *testing.T) {
 		t.Error("來源問題不影響 fresh")
 	}
 	want := []string{
-		"來源 twse_halt：最後成功 2026-12-24 20:00",
-		"來源 twse_punish：最後成功 2026-12-24 13:59",
-		"來源 twse_altered_trading：從未成功",
-		"來源 twse_exdiv_notice：從未成功",
+		"來源 暫停交易：最後成功 2026-12-24 20:00",
+		"來源 處置：最後成功 2026-12-24 13:59",
+		"來源 變更交易：從未成功",
+		"來源 除權息預告：從未成功",
 	}
 	if len(ws) != len(want) {
 		t.Fatalf("warns = %q, want %q", joined(ws), strings.Join(want, "\n"))
@@ -129,7 +129,7 @@ func TestCheckSourceTimeShownInTaipei(t *testing.T) {
 	// UTC 05:00 是臺北 13:00，早於 14:00。
 	m.Status["twse_halt"] = rawstore.SourceStatus{LastSuccess: time.Date(2026, 12, 24, 5, 0, 0, 0, time.UTC)}
 	_, ws := Check(m, use)
-	if got, want := joined(ws), "來源 twse_halt：最後成功 2026-12-24 13:00\n"; got != want {
+	if got, want := joined(ws), "來源 暫停交易：最後成功 2026-12-24 13:00\n"; got != want {
 		t.Errorf("warns = %q, want %q", got, want)
 	}
 }

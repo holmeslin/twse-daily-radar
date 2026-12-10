@@ -66,7 +66,7 @@ footer p { margin-top: 12px; }
 }
 </style>
 </head>
-<body data-use="{{date .Use}}">
+<body data-use="{{date .Use}}" data-day="{{date .DataDay}}">
 <main>
 <header>
 <h1>盤前雷達</h1>
@@ -74,9 +74,9 @@ footer p { margin-top: 12px; }
 <div><dt>預期使用日</dt><dd>{{date .Use}}</dd></div>
 <div><dt>資料日期</dt><dd>{{date .DataDay}}</dd></div>
 </dl>
-<p class="sources">{{range $i, $s := .Sources}}{{if $i}} · {{end}}{{if $s.OK}}{{$s.Name}}{{else}}<span class="fail">{{$s.Name}} 失敗</span>{{end}}{{end}}</p>
+<p class="sources">{{range $i, $s := .Sources}}{{if $i}} · {{end}}{{if $s.OK}}{{source $s.Name}}{{else}}<span class="fail">{{source $s.Name}} 失敗</span>{{end}}{{end}}</p>
 </header>
-<ul id="warn" class="warn"{{if not .Warnings}} hidden{{end}}>{{range .Warnings}}<li>{{.Text}}</li>{{end}}</ul>
+<ul id="warn" class="warn" role="alert"{{if not .Warnings}} hidden{{end}}>{{range .Warnings}}<li>{{.Text}}</li>{{end}}</ul>
 <section>
 <h2>我的持股</h2>
 {{- if .HoldingsErr}}
@@ -90,7 +90,7 @@ footer p { margin-top: 12px; }
 <h3>建議賣出</h3>
 {{- if .Sell}}
 <div class="scroll"><table>
-<tr><th>代號</th><th>名稱</th><th>規則</th><th class="num">損益</th><th class="grow">原因</th></tr>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col">規則</th><th scope="col" class="num">損益</th><th scope="col" class="grow">原因</th></tr></thead>
 {{- range .Sell}}
 <tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}<td>{{join .Reasons "、"}}</td></tr>
 {{- end}}
@@ -103,7 +103,7 @@ footer p { margin-top: 12px; }
 <h3>建議加買<span class="tag">未驗證</span></h3>
 {{- if .Add}}
 <div class="scroll"><table>
-<tr><th>代號</th><th>名稱</th><th class="grow">規則</th><th class="num">損益</th></tr>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">規則</th><th scope="col" class="num">損益</th></tr></thead>
 {{- range .Add}}
 <tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td>{{template "pnl" .}}</tr>
 {{- end}}
@@ -117,7 +117,7 @@ footer p { margin-top: 12px; }
 <h3>續抱</h3>
 {{- if .Hold}}
 <div class="scroll"><table>
-<tr><th>代號</th><th>名稱</th><th>規則</th><th class="num">持有天數</th><th class="num">損益</th><th class="grow">備註</th></tr>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col">規則</th><th scope="col" class="num">持有天數</th><th scope="col" class="num">損益</th><th scope="col" class="grow">備註</th></tr></thead>
 {{- range .Hold}}
 <tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{.Rule}}</td><td class="num">{{.Days}}</td>{{template "pnl" .}}<td>{{join .Notes "、"}}</td></tr>
 {{- end}}
@@ -130,7 +130,7 @@ footer p { margin-top: 12px; }
 <h3>無法判斷</h3>
 {{- if .Unknown}}
 <div class="scroll"><table>
-<tr><th>代號</th><th>名稱</th><th class="grow">原因</th></tr>
+<thead><tr><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">原因</th></tr></thead>
 {{- range .Unknown}}
 <tr><td>{{.Code}}</td><td>{{.Name}}</td><td>{{join .Reasons "、"}}</td></tr>
 {{- end}}
@@ -144,22 +144,22 @@ footer p { margin-top: 12px; }
 </section>
 <section class="pair">
 <div>
-<h2>全市場進場 15 檔<span class="tag">未驗證</span></h2>
+<h2>全市場進場 {{.Shown}} 檔<span class="tag">未驗證</span></h2>
 <p class="none">C3 在第三段實作，C1 在第四段實作 · C2：缺資料</p>
 </div>
 <div>
-<h2>全市場出場 15 檔</h2>
+<h2>全市場出場 {{.Shown}} 檔</h2>
 {{- if .ShownExits}}
 <div class="scroll"><table id="exits">
-<tr><th class="num">#</th><th>代號</th><th>名稱</th><th class="grow">事件</th><th class="num">20 日均成交金額（百萬元）</th></tr>
+<thead><tr><th scope="col" class="num">#</th><th scope="col">代號</th><th scope="col">名稱</th><th scope="col" class="grow">事件</th><th scope="col" class="num">20 日均成交金額（百萬元）</th></tr></thead>
 {{- range $i, $e := .ShownExits}}
 <tr><td class="num">{{inc $i}}</td><td>{{$e.Code}}</td><td>{{$e.Name}}</td><td>{{kinds $e.Kinds}}</td><td class="num">{{millions $e.AvgValue $e.AvgOK}}</td></tr>
 {{- end}}
 </table></div>
+<p class="note">共 {{.ExitTotal}} 檔有事件，顯示前 {{len .ShownExits}} 檔</p>
 {{- else}}
 <p class="none">無</p>
 {{- end}}
-<p class="note">共 {{.ExitTotal}} 檔有事件，顯示前 {{len .ShownExits}} 檔</p>
 </div>
 </section>
 <footer>
@@ -174,14 +174,14 @@ footer p { margin-top: 12px; }
 </main>
 <script>
 (function () {
-  var use = document.body.dataset.use, p = {};
+  var use = document.body.dataset.use, day = document.body.dataset.day, p = {};
   new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23'
   }).formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
   var today = p.year + '-' + p.month + '-' + p.day;
   if (today > use || (today === use && Number(p.hour) >= 15)) {
     var w = document.getElementById('warn'), li = document.createElement('li');
-    li.textContent = '資料過期：這是 ' + use + ' 的頁面';
+    li.textContent = '資料過期：這份頁面是給 ' + use + ' 用的，資料日期 ' + day;
     w.insertBefore(li, w.firstChild);
     w.hidden = false;
   }

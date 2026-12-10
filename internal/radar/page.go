@@ -58,6 +58,12 @@ var pageTmpl = template.Must(template.New("page").Funcs(template.FuncMap{
 		return strings.Join(s, "、")
 	},
 	"inc": func(i int) int { return i + 1 },
+	"source": func(id string) string {
+		if n, ok := SourceNames[id]; ok {
+			return n
+		}
+		return id
+	},
 }).Parse(pageHTML))
 
 // Render 寫出頁面。內容只隨 p 改變。
@@ -70,8 +76,8 @@ func Render(w io.Writer, p Page) error {
 		Page
 		Sell, Add, Hold, Unknown []HoldingRow
 		ShownExits               []Exit
-		MaxHoldDays              int
-	}{p, by[Sell], by[Add], by[Hold], by[Unknown], p.Exits[:min(len(p.Exits), exitShown)], MaxHoldDays})
+		Shown, MaxHoldDays       int
+	}{p, by[Sell], by[Add], by[Hold], by[Unknown], p.Exits[:min(len(p.Exits), exitShown)], exitShown, MaxHoldDays})
 }
 
 // money 回傳四捨五入到元、有千分位與正負號的金額；零不加正負號。

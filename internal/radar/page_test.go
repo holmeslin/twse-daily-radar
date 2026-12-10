@@ -32,7 +32,7 @@ func samplePage() Page {
 			{Name: "twse_stock_day_all", OK: true},
 			{Name: "twse_halt", OK: false, LastSuccess: ymd("2026-12-08")},
 		},
-		Warnings: []Warning{{"來源 twse_halt：最後成功 2026-12-08 21:00"}, {"缺日 2 天"}},
+		Warnings: []Warning{{"來源 暫停交易：最後成功 2026-12-08 21:00"}, {"缺日 2 天"}},
 		Holdings: []HoldingRow{
 			{Holding: Holding{Code: "9001", Rule: "C3"}, Name: "甲", State: Sell, Reasons: []string{"處置", "前日跌停"}, PnL: dec("-12345.6"), PnLPct: dec("-0.0834"), PnLOK: true},
 			{Holding: Holding{Code: "9002", Rule: "C1"}, Name: "乙", State: Add, PnL: dec("2000"), PnLPct: dec("0.02"), PnLOK: true},
@@ -83,7 +83,7 @@ func TestRenderGolden(t *testing.T) {
 	if n := strings.Count(exitTable, "<tr>") - 1; n != 15 {
 		t.Errorf("出場表 %d 列，要 15 列", n)
 	}
-	for _, s := range []string{"共 16 檔有事件，顯示前 15 檔", "2026-11-03、2026-11-17", `data-use="2026-12-11"`} {
+	for _, s := range []string{"共 16 檔有事件，顯示前 15 檔", "2026-11-03、2026-11-17", `data-use="2026-12-11" data-day="2026-12-10"`, `role="alert"`} {
 		if !strings.Contains(out, s) {
 			t.Errorf("輸出缺 %q", s)
 		}
@@ -95,8 +95,42 @@ func TestRenderGolden(t *testing.T) {
 	p := samplePage()
 	p.Warnings = nil
 	out = render(t, p)
-	if !strings.Contains(out, `<ul id="warn" class="warn" hidden></ul>`) {
+	if !strings.Contains(out, `<ul id="warn" class="warn" role="alert" hidden></ul>`) {
 		t.Error("沒有警示時要保留空的隱藏警示容器")
+	}
+}
+
+func TestRenderNoExits(t *testing.T) {
+	p := samplePage()
+	p.Exits, p.ExitTotal = nil, 0
+	out := render(t, p)
+	if strings.Contains(out, "共 0 檔") || strings.Contains(out, `id="exits"`) {
+		t.Error("沒有出場事件時只寫「無」")
+	}
+}
+
+func TestRenderEscapes(t *testing.T) {
+	p := samplePage()
+	p.Holdings[0].Name = `<b>"甲"&`
+	p.Holdings[0].Reasons = []string{`<i>"原因"&`}
+	p.Warnings = []Warning{{`<u>"警示"&`}}
+	out := render(t, p)
+	for _, raw := range []string{`<b>`, `<i>`, `<u>`, `"甲"`, `"原因"`, `"警示"`, `"&`} {
+		if strings.Contains(out, raw) {
+			t.Errorf("輸出含未跳脫的 %q", raw)
+		}
+	}
+}
+
+func TestSourceNames(t *testing.T) {
+	for _, s := range Sources {
+		if SourceNames[s] == "" {
+			t.Errorf("來源 %s 沒有中文名稱", s)
+		}
+	}
+	out := render(t, samplePage())
+	if !strings.Contains(out, `日成交 · <span class="fail">暫停交易 失敗</span>`) {
+		t.Error("頁首要顯示來源中文名稱")
 	}
 }
 
