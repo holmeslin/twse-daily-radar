@@ -25,7 +25,8 @@ type Series struct {
 	Partial               []bool // 該日是 Partial 補回的缺日
 	Events                []Event
 	// Untrusted 是還原價不可信的日子：預告表當天有這一檔事件的 Partial 日，
-	// 以及缺日之後第一個有成交、而且缺日前最後一筆（不含）到當天之間預告表有這一檔事件的日子。
+	// 以及缺日之後第一個有成交、而且缺日前最後一筆（不含）到當天之間預告表有這一檔事件，
+	// 或這一檔有任何一天不在日成交表上（減資、分割常伴隨暫停交易）的日子。
 	Untrusted []time.Time
 	Gaps      []time.Time // 這一檔的缺日（交給 Splice 的 gaps，已排序）
 	// VolumeChecked 是歷史與快照都有、比過成交股數的日子；VolumeMismatch 是其中成交股數不同的日子。
@@ -53,7 +54,7 @@ func (s *Series) add(d time.Time, close, high decimal.Decimal, vol, val, short i
 // 缺日沒有收盤可比，參考價與前收的差距跨了一個以上的交易時段，不能當成公司行動。
 // 缺日期間的公司行動只能靠除權息預告表（noticed）得知，沒有列在表上的就當作沒有：
 //   - 缺日（或沒有這一檔的 Partial）之後第一個有成交的日子不偵測；缺日前序列最後一筆（不含）
-//     到當天（含）之間，預告表有任何一天有這一檔時，列入 Untrusted。
+//     到當天（含）之間，預告表有任何一天有這一檔，或這一檔有任何一天不在表上時，列入 Untrusted。
 //   - 缺日只有 Partial 補回的收盤時不偵測（當天的公司行動看不到），預告表當天有這一檔時列入 Untrusted；
 //     之後第一個有成交的日子照常偵測。
 func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShort map[time.Time]int64, days []Day, gaps []time.Time, noticed func(code string, d time.Time) bool) (Series, error) {
@@ -108,6 +109,8 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 		}
 		return noticed(code, d)
 	}
+	// absent：序列最後一筆之後這一檔有沒有哪天不在表上；序列還沒有任何一筆時（新上市）不算。
+	absent := false
 	// traded：這一檔上一個交易時段有沒有正的收盤（暫停交易、沒有成交都算沒有）。
 	traded := len(s.Close) > 0 && s.Close[len(s.Close)-1].IsPositive()
 	prevDate := last
@@ -142,6 +145,7 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 				setMissed() // 補回的缺日沒有這一檔的收盤
 			}
 			traded = false
+			absent = absent || len(s.Dates) > 0
 			continue // 當天沒有這一檔（暫停交易等），不是缺日，前收沿用上一筆
 		}
 		short, shortOK := d.Short[code]
@@ -155,7 +159,7 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 			// 沒有成交，不偵測，旗標留給下一個有成交的日子
 		case missed:
 			// 前收跨了缺日，不偵測
-			if noticedSince(d.Date) {
+			if absent || noticedSince(d.Date) {
 				s.Untrusted = append(s.Untrusted, d.Date)
 			}
 			missed = false
@@ -179,6 +183,9 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 			prev = r.Close
 		}
 		traded = r.Close.IsPositive()
+		if !missed { // 缺日旗標還在（缺日後沒有成交）時，暫停紀錄要留給下一個有成交的日子
+			absent = false
+		}
 	}
 	bs := make([]backtest.Bar, len(s.Dates))
 	for i := range bs {

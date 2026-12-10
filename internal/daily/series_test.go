@@ -298,3 +298,41 @@ func TestSpliceSkipsAfterNoTradeWithoutLimits(t *testing.T) {
 		t.Fatalf("Events %+v，err %v", s.Events, err)
 	}
 }
+
+// 缺日前後這一檔有一天不在日成交表上（暫停交易，減資、分割常伴隨暫停）：缺日後第一個有成交的日子列入 Untrusted。
+func TestSpliceAbsentAroundGapUntrusted(t *testing.T) {
+	absent := Day{Date: day("2026-03-06"), Rows: map[string]official.DayRow{}}
+	for _, c := range []struct {
+		name string
+		days []Day
+		gaps []time.Time
+		want []time.Time
+	}{
+		// 03-06 不在表上、03-09 整天缺日：03-10 不可信。
+		{"暫停後缺日", []Day{fwd("2026-03-05", "53", "1", "", 4000), absent, fwd("2026-03-10", "56", "1", "", 5000)},
+			[]time.Time{day("2026-03-09")}, []time.Time{day("2026-03-10")}},
+		// 03-05 整天缺日、03-06 不在表上：03-09 不可信。
+		{"缺日後暫停", []Day{absent, fwd("2026-03-09", "56", "1", "", 5000)},
+			[]time.Time{day("2026-03-05")}, []time.Time{day("2026-03-09")}},
+		// 03-06 不在表上，之後 03-09 照常成交；03-10 整天缺日，03-11 照常：暫停在缺日前序列最後一筆之前，不算。
+		{"暫停早於缺日", []Day{absent, fwd("2026-03-09", "53", "1", "", 4000), fwd("2026-03-11", "56", "1", "", 5000)},
+			[]time.Time{day("2026-03-10")}, nil},
+		// 整天缺日，這一檔照常成交、預告表沒有：不列入。
+		{"缺日照常成交", []Day{fwd("2026-03-05", "53", "1", "", 4000), fwd("2026-03-09", "56", "1", "", 5000)},
+			[]time.Time{day("2026-03-06")}, nil},
+	} {
+		s, err := Splice("9001", hist3(), nil, nil, c.days, c.gaps, never)
+		if err != nil || !slices.Equal(s.Untrusted, c.want) {
+			t.Errorf("%s：Untrusted %v，要 %v，err %v", c.name, s.Untrusted, c.want, err)
+		}
+	}
+}
+
+// 新上市的股票在第一筆之前都不在表上，不能因此在缺日後列入 Untrusted。
+func TestSpliceNewListingAfterGapTrusted(t *testing.T) {
+	days := []Day{{Date: day("2026-03-05"), Rows: map[string]official.DayRow{}}, fwd("2026-03-09", "56", "1", "", 5000)}
+	s, err := Splice("9001", nil, nil, nil, days, []time.Time{day("2026-03-06")}, never)
+	if err != nil || len(s.Untrusted) != 0 {
+		t.Fatalf("Untrusted %v，err %v", s.Untrusted, err)
+	}
+}
