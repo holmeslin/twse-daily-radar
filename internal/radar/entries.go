@@ -25,7 +25,7 @@ type Entry struct {
 	AvgValue decimal.Decimal // 20 日均成交金額
 }
 
-// Exclusions 是各排除原因的檔數；每檔只算進第一個不合格的原因（NEAR 不到 Theta 的不算排除）。
+// Exclusions 是各排除原因的檔數，涵蓋全部候選池（NEAR 不到 Theta 的股票也照樣計入）；每檔只算進第一個不合格的原因。NEAR 不到 Theta 只是不入選，本身不算排除。
 type Exclusions struct {
 	Exit, Missing, Short, Gappy, Untrusted, Illiquid, Expensive, Crowded, NoShort int
 }
