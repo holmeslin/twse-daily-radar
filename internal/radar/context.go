@@ -51,13 +51,11 @@ func Check(m daily.Market, use time.Time) (fresh bool, warns []Warning) {
 	if !m.Holidays.HasYear(use.Year()) {
 		warn("休市日檔沒有 %d 年的資料，交易日只扣週末", use.Year())
 	}
-	// 前一個交易日臺北 14:00 之後要有成功的擷取，才趕得上那天收盤後的資料。
-	due := time.Date(prev.Year(), prev.Month(), prev.Day(), 14, 0, 0, 0, Taipei)
 	for _, s := range Sources {
-		st, ok := m.Status[s]
-		if ok && st.LastError == "" && !st.LastSuccess.Before(due) {
+		if SourceFresh(m, s, use) {
 			continue
 		}
+		st := m.Status[s]
 		if st.LastSuccess.IsZero() {
 			warn("來源 %s：從未成功", SourceNames[s])
 		} else {
@@ -71,4 +69,13 @@ func Check(m daily.Market, use time.Time) (fresh bool, warns []Warning) {
 		warn("漲跌停表有 %d 個版本解析失敗", m.SkippedLimits)
 	}
 	return fresh, warns
+}
+
+// SourceFresh 回報來源 s 是否趕得上預期使用日 use：前一個交易日臺北 14:00 之後有成功的擷取，
+// 且最近一次沒有錯誤。趕得上那天收盤後的資料才算。
+func SourceFresh(m daily.Market, s string, use time.Time) bool {
+	prev := m.Holidays.Prev(use)
+	due := time.Date(prev.Year(), prev.Month(), prev.Day(), 14, 0, 0, 0, Taipei)
+	st, ok := m.Status[s]
+	return ok && st.LastError == "" && !st.LastSuccess.Before(due)
 }
