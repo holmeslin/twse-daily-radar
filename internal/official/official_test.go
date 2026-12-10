@@ -93,6 +93,7 @@ func TestExRightsSkipsOtherRowsAndLenientSubscription(t *testing.T) {
 	notice := []byte(`[
 		{"Date":"1151299","Code":" ","Name":"","Exdividend":"","StockDividendRatio":"x","SubscriptionRatio":"x","SubscriptionPricePerShare":"x","CashDividend":"x"},
 		{"Date":"1151209","Code":"9002","Name":"乙","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"壞掉"},
+		{"Date":"","Code":"9002","Name":"乙","Exdividend":"","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":""},
 		{"Date":"1151208","Code":"9001","Name":"甲","Exdividend":"權息","StockDividendRatio":"","SubscriptionRatio":"未定","SubscriptionPricePerShare":"尚未決定","CashDividend":"0.500000"}]`)
 	limits := []byte(`[
 		{"Code":"9001","TodayLimitUp":"99.00","TodayLimitDown":"1.00","TodayOpeningRefPrice":"49.50","PreviousDayPrice":"50.00","LastTradingDay":"1151207"},

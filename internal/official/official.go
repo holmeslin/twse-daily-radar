@@ -54,19 +54,12 @@ func ExRights(notice, limitsTable []byte, h calendar.Holidays) ([]ExRight, error
 		return d
 	}
 	for i, x := range ns {
-		// 先比對代號與日期，其他列（代號空白、不在漲跌停表、不是今天）不做嚴格解析。
+		// 先比對代號與日期，其他列（代號空白、不在漲跌停表、日期不是今天或讀不出來）不做嚴格解析。
 		l, ok := byCode[strings.TrimSpace(x["Code"])]
-		if !ok {
+		if d, err := roc(strings.TrimSpace(x["Date"])); !ok || err != nil || !d.Equal(today) {
 			continue
 		}
 		c := newCols(x, i, "Code")
-		d := c.date("Date")
-		if c.err != nil {
-			return nil, c.err
-		}
-		if !d.Equal(today) {
-			continue
-		}
 		r := ExRight{Date: today, Code: c.code, Kind: c.str("Exdividend"), PrevClose: l.PrevClose, Published: l.Ref,
 			Cash: c.dec("CashDividend"), StockRatio: c.dec("StockDividendRatio"),
 			SubRatio: lenient(x, "SubscriptionRatio"), SubPrice: lenient(x, "SubscriptionPricePerShare")}

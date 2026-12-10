@@ -279,7 +279,7 @@ func TestCollectGapFilledFromNextDay(t *testing.T) {
 	if days[0].Partial || days[2].Partial {
 		t.Fatal("有日成交的日子不是 Partial")
 	}
-	// 缺日的隔天沒有前一天的融券版本可串，這一天的融券缺漏（補回缺日用的是同一版的前日餘額）。
+	// 缺日的隔天沒有前一天的融券版本可串，這一天的融券也缺漏。
 	if days[2].Short != nil {
 		t.Fatalf("12-24 的融券應缺漏：%+v", days[2].Short)
 	}
