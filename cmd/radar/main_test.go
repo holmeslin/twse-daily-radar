@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/holmeslin/twse-daily-radar/internal/daily"
+	"github.com/holmeslin/twse-daily-radar/internal/listing"
 	"github.com/holmeslin/twse-daily-radar/internal/radar"
+	"github.com/holmeslin/twse-daily-radar/internal/rawstore"
 	"github.com/shopspring/decimal"
 )
 
@@ -17,23 +19,31 @@ import (
 
 const header = "code,shares,first_buy_date,avg_cost,rule\n"
 
-// market 回傳只有 9001 一檔、最後一天是 2026-12-21 的市場。
+// market 回傳只有 9001 一檔、最後一天是 2026-12-21 的市場：260 根日 K 收盤不變（NEAR 為 1），
+// 成交金額足夠，上市中，出場檢查來源都新鮮；進場名單裡有 9001。
 func market() daily.Market {
 	last := time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
 	var s daily.Series
-	for i := range 20 {
+	for i := range 260 {
 		c := decimal.NewFromInt(60)
-		s.Dates = append(s.Dates, last.AddDate(0, 0, i-19))
+		s.Dates = append(s.Dates, last.AddDate(0, 0, i-259))
 		s.Close = append(s.Close, c)
 		s.High = append(s.High, c)
 		s.AdjClose = append(s.AdjClose, c)
 		s.Volume = append(s.Volume, 1000)
-		s.Value = append(s.Value, 60000)
+		s.Value = append(s.Value, 60_000_000)
 		s.Short = append(s.Short, 0)
 		s.ShortOK = append(s.ShortOK, true)
 		s.Partial = append(s.Partial, false)
 	}
-	return daily.Market{LastDay: last, Series: map[string]daily.Series{"9001": s}, Names: map[string]string{"9001": "虛構"}}
+	status := map[string]rawstore.SourceStatus{}
+	for _, src := range exitSources {
+		status[src] = rawstore.SourceStatus{LastSuccess: now}
+	}
+	return daily.Market{
+		LastDay: last, Series: map[string]daily.Series{"9001": s}, Names: map[string]string{"9001": "虛構"},
+		Periods: []listing.Period{{Code: "9001"}}, Status: status,
+	}
 }
 
 func fake(m daily.Market) func(_, _, _, _, _ string) (daily.Market, error) {
@@ -117,6 +127,46 @@ func TestRunWritesDatedFile(t *testing.T) {
 		}
 		if !fi.ModTime().Equal(old) {
 			t.Errorf("%s 內容相同卻被改寫", filepath.Base(p))
+		}
+	}
+}
+
+// TestRunEntries 確認進場名單與加買判斷有串進頁面；出場來源不新鮮時名單加註「僅供參考」，持股不進建議加買（加買表的欄位「已過 N 天」只在有加買時出現）。
+func TestRunEntries(t *testing.T) {
+	hp := filepath.Join(t.TempDir(), "holdings.csv")
+	if err := os.WriteFile(hp, []byte(header+"9001,1000,2026-12-01,50,C3\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stale := market()
+	stale.Status = nil
+	for _, c := range []struct {
+		name string
+		m    daily.Market
+		want []string
+		not  []string
+	}{
+		{"新鮮", market(), []string{`id="entries"`, "共 1 檔合格", "已過 N 天"}, []string{"僅供參考"}},
+		{"不新鮮", stale, []string{`id="entries"`, "名單僅供參考"}, []string{"已過 N 天"}},
+	} {
+		out := filepath.Join(t.TempDir(), "out")
+		var stdout, stderr bytes.Buffer
+		if err := run([]string{"-holdings", hp, "-out", out}, now, fake(c.m), &stdout, &stderr); err != nil {
+			t.Fatalf("%s：%v", c.name, err)
+		}
+		b, err := os.ReadFile(filepath.Join(out, "latest.html"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		page := string(b)
+		for _, w := range c.want {
+			if !strings.Contains(page, w) {
+				t.Errorf("%s：頁面缺 %q", c.name, w)
+			}
+		}
+		for _, w := range c.not {
+			if strings.Contains(page, w) {
+				t.Errorf("%s：頁面不該有 %q", c.name, w)
+			}
 		}
 	}
 }

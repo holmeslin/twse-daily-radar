@@ -57,6 +57,7 @@ func run(args []string, now time.Time, load func(rawRoot, officialManifest, finm
 	use := radar.UseDay(now, m.Holidays)
 	fresh, warns := radar.Check(m, use)
 	exits := radar.Exits(m, use)
+	entries, excluded, crowded, computable := radar.Entries(m, use, exits)
 
 	var stale []string
 	for _, s := range exitSources {
@@ -64,7 +65,10 @@ func run(args []string, now time.Time, load func(rawRoot, officialManifest, finm
 			stale = append(stale, radar.SourceNames[s])
 		}
 	}
-	p := radar.Page{Use: use, DataDay: m.LastDay, Warnings: warns, Exits: exits, ExitTotal: len(exits), Gaps: m.Gaps}
+	p := radar.Page{
+		Use: use, DataDay: m.LastDay, Warnings: warns, Exits: exits, ExitTotal: len(exits), Gaps: m.Gaps,
+		Entries: entries, Excluded: excluded, EntryStale: len(stale) > 0 || !fresh,
+	}
 	for _, s := range radar.Sources {
 		p.Sources = append(p.Sources, radar.SourceLine{Name: s, OK: radar.SourceFresh(m, s, use), LastSuccess: m.Status[s].LastSuccess})
 	}
@@ -78,7 +82,7 @@ func run(args []string, now time.Time, load func(rawRoot, officialManifest, finm
 	case len(hs) == 0: // 空檔或只有表頭
 		p.NoHoldings = true
 	default:
-		p.Holdings = radar.Classify(hs, m, use, fresh, stale, exits, nil, nil, nil)
+		p.Holdings = radar.Classify(hs, m, use, fresh, stale, exits, entries[:min(radar.Shown, len(entries))], crowded, computable)
 	}
 
 	var buf bytes.Buffer
