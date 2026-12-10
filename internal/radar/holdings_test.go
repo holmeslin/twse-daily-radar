@@ -79,15 +79,27 @@ func TestClassify(t *testing.T) {
 	}
 	exDiv := s("50")
 	exDiv.Events = []daily.Event{{Action: backtest.Action{Code: "9012", ExDate: use}}}
+	// c3 是 252 根、最後一根在 last 的序列：前面都是 100，最後一根還原收盤 lastAdj。
+	c3 := func(lastAdj string) daily.Series {
+		s := bars(252, flat("100", map[int]string{251: lastAdj}))
+		for i := range s.Dates {
+			s.Dates[i] = last.AddDate(0, 0, i-251)
+		}
+		return s
+	}
+	c3Untrusted := c3("100")
+	c3Untrusted.Untrusted = []time.Time{c3Untrusted.Dates[100]} // 52 週窗內、不是最後一天
 
 	m := daily.Market{
 		LastDay: last,
 		Names:   map[string]string{"9002": "虛構加買"},
 		Series: map[string]daily.Series{
-			"9001": s("50"), "9002": s("50"), "9003": s("50"), "9004": s("600"), "9005": s("50"),
+			"9001": s("50"), "9002": s("50"), "9003": s("50"), "9004": s("600"), "9005": c3("84"),
 			"9006": untrusted, "9007": adjusted, "9008": s("55"), "9009": s("50"), "9010": s("50"),
 			"9011": withAdj(mkSeries(20, ymd("2026-12-18"), 100, "50", "50")), "9012": exDiv,
 			"0050": s("50"), "9013": s("50"), "9014": s("0"),
+			"9015": c3("84"), "9016": c3("88"), "9017": c3("92"), "9018": c3Untrusted, "9019": c3("0"),
+			"9020": s("50"), "9021": s("50"), "9022": c3("100"), "9023": s("50"),
 		},
 	}
 	for code := range m.Series {
@@ -102,14 +114,25 @@ func TestClassify(t *testing.T) {
 		h("9001", "其他"), h("9002", "其他"), h("9003", "其他"), h("9004", "其他"), h("9005", "C3"),
 		h("9006", "其他"), h("9007", "其他"), h("9008", "其他"), h("9009", "C3"), h("9012", "其他"),
 		h("9011", "其他"), h("0050", "其他"), h("9013", "其他"), h("9014", "其他"),
+		h("9015", "C3"), h("9016", "C3"), h("9017", "C3"), h("9018", "C3"), h("9019", "C3"),
+		h("9020", "其他"), h("9021", "其他"), h("9022", "C3"), h("9023", "C1"),
 	}
 	c1 := h("9010", "C1")
 	c1.FirstBuy = ymd("2026-10-01")
 	hs = append(hs, c1)
-	exits := []Exit{{Code: "9001", Kinds: []ExitKind{Disposal}}, {Code: "9003", Kinds: []ExitKind{Halt}}, {Code: "9009", Kinds: []ExitKind{Halt, Altered}}, {Code: "9013", Kinds: []ExitKind{Disposal}}}
-	entries := []string{"9002", "9003", "9004", "9014"}
+	exits := []Exit{{Code: "9001", Kinds: []ExitKind{Disposal}}, {Code: "9003", Kinds: []ExitKind{Halt}}, {Code: "9009", Kinds: []ExitKind{Halt, Altered}}, {Code: "9013", Kinds: []ExitKind{Disposal}}, {Code: "9015", Kinds: []ExitKind{Disposal}}}
+	var entries []Entry
+	for _, code := range []string{"9002", "9003", "9004", "9014", "9022"} {
+		entries = append(entries, Entry{Code: code, Rule: "C3"})
+	}
+	crowded := map[string]bool{"9020": true}
+	computable := map[string]bool{}
+	for code := range m.Series {
+		computable[code] = true
+	}
+	delete(computable, "9021")
 
-	rows := Classify(hs, m, use, true, nil, exits, entries)
+	rows := Classify(hs, m, use, true, nil, exits, entries, crowded, computable)
 	by := map[string]HoldingRow{}
 	var order []string
 	for _, r := range rows {
@@ -124,7 +147,16 @@ func TestClassify(t *testing.T) {
 		"9002": {Add, ""},
 		"9003": {Sell, "暫停交易"},
 		"9004": {Hold, ""},
-		"9005": {Unknown, "C3 尚未實作"},
+		"9005": {Sell, "NEAR 跌破 0.85 · 未驗證"},
+		"9015": {Sell, "處置"}, // 出場事件與 NEAR 跌破一起列
+		"9016": {Hold, ""},
+		"9017": {Hold, ""},
+		"9018": {Unknown, "C3 算不出來：還原價不可信"},
+		"9019": {Unknown, "C3 算不出來：沒有成交"}, // 最後一根收盤 0 不是跌破
+		"9020": {Hold, ""},
+		"9021": {Hold, ""},
+		"9022": {Add, ""},
+		"9023": {Unknown, "C1 尚未實作"},
 		"9006": {Unknown, "還原價不可信"},
 		"9009": {Sell, "變更交易"}, // C3 有出場事件仍是賣出
 		"9010": {Sell, "持有達 40 個交易日 · 未驗證"},
@@ -138,12 +170,41 @@ func TestClassify(t *testing.T) {
 			t.Errorf("%s：%v %v，要 %v 且原因含 %q", code, r.State, r.Reasons, want.state, want.reason)
 		}
 	}
+	if r := by["9015"]; !slices.Contains(r.Reasons, "NEAR 跌破 0.85 · 未驗證") {
+		t.Errorf("9015 Reasons = %v，要同時含 NEAR 跌破", r.Reasons)
+	}
+	for code, want := range map[string]struct {
+		note string
+		has  bool
+	}{
+		"9016": {"接近出場 · 未驗證", true},
+		"9017": {"接近出場 · 未驗證", false},
+		"9005": {"接近出場 · 未驗證", false},
+		"9020": {"融券擁擠 · 未驗證", true},
+		"9021": {"融券擁擠算不出來", true},
+		"9001": {"融券擁擠算不出來", false},
+	} {
+		if r := by[code]; slices.Contains(r.Notes, want.note) != want.has {
+			t.Errorf("%s Notes = %v，含「%s」應為 %v", code, r.Notes, want.note, want.has)
+		}
+	}
+	for _, code := range []string{"9002", "9022"} {
+		if r := by[code]; r.Entry == nil || r.Entry.Code != code {
+			t.Errorf("%s Entry = %v，要指向進場名單的該列", code, r.Entry)
+		}
+	}
+	if r := by["9016"]; r.Entry != nil {
+		t.Errorf("9016 不在進場名單，Entry = %v", r.Entry)
+	}
 	if r := by["9002"]; r.Days != 2 || r.Name != "虛構加買" {
 		t.Errorf("9002 Days = %d、Name = %q，要 2 與虛構加買", r.Days, r.Name)
 	}
 	future := h("9002", "其他")
 	future.FirstBuy = ymd("2026-12-23")
-	if r := Classify([]Holding{future}, m, use, true, nil, nil, entries)[0]; r.State != Unknown || r.Days != 0 ||
+	if r := Classify([]Holding{h("9021", "其他")}, m, use, true, nil, nil, nil, nil, nil)[0]; len(r.Notes) != 0 {
+		t.Errorf("沒算 C5 時 9021 Notes = %v，要空", r.Notes)
+	}
+	if r := Classify([]Holding{future}, m, use, true, nil, nil, entries, nil, nil)[0]; r.State != Unknown || r.Days != 0 ||
 		!slices.Contains(r.Reasons, "首次買進日晚於預期使用日") {
 		t.Errorf("首次買進日晚於預期使用日：%v %v Days=%d，要無法判斷且 Days=0", r.State, r.Reasons, r.Days)
 	}
@@ -165,12 +226,12 @@ func TestClassify(t *testing.T) {
 	if r := by["9013"]; !slices.Contains(r.Reasons, "另有出場事件：處置") {
 		t.Errorf("9013 Reasons = %v，要含另有出場事件：處置", r.Reasons)
 	}
-	wantOrder := []string{"9001", "9003", "9009", "9010", "9002", "9004", "9007", "9008", "9012", "9014", "0050", "9005", "9006", "9011", "9013"}
+	wantOrder := []string{"9001", "9003", "9005", "9009", "9010", "9015", "9002", "9022", "9004", "9007", "9008", "9012", "9014", "9016", "9017", "9020", "9021", "0050", "9006", "9011", "9013", "9018", "9019", "9023"}
 	if !slices.Equal(order, wantOrder) {
 		t.Errorf("順序 %v，要 %v", order, wantOrder)
 	}
 
-	for _, r := range Classify(hs, m, use, false, nil, exits, entries) {
+	for _, r := range Classify(hs, m, use, false, nil, exits, entries, crowded, computable) {
 		if r.State != Unknown || !slices.Contains(r.Reasons, "資料過期") {
 			t.Errorf("資料過期時 %s 是 %v %v，要無法判斷「資料過期」", r.Code, r.State, r.Reasons)
 		}
@@ -179,7 +240,7 @@ func TestClassify(t *testing.T) {
 		}
 	}
 
-	stale := Classify(hs, m, use, true, []string{"twse_halt", "twse_punish"}, exits, entries)
+	stale := Classify(hs, m, use, true, []string{"twse_halt", "twse_punish"}, exits, entries, crowded, computable)
 	for _, r := range stale {
 		switch r.Code {
 		case "9001", "9003":

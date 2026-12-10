@@ -78,7 +78,7 @@ func run(args []string, now time.Time, load func(rawRoot, officialManifest, finm
 	case len(hs) == 0: // 空檔或只有表頭
 		p.NoHoldings = true
 	default:
-		p.Holdings = radar.Classify(hs, m, use, fresh, stale, exits, nil)
+		p.Holdings = radar.Classify(hs, m, use, fresh, stale, exits, nil, nil, nil)
 	}
 
 	var buf bytes.Buffer
