@@ -1,6 +1,7 @@
 package daily
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -38,7 +39,7 @@ func TestSpliceJoins(t *testing.T) {
 		fwd("2026-03-05", "53", "1", "", 4000),
 		fwd("2026-03-06", "54", "1", "", 5000),
 	}
-	s, err := Splice("9001", hist3(), nil, short, days, never)
+	s, err := Splice("9001", hist3(), nil, short, days, nil, never)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +64,7 @@ func TestSpliceJoins(t *testing.T) {
 
 func TestSpliceOverlapMismatch(t *testing.T) {
 	days := []Day{fwd("2026-03-04", "52", "1", "", 3000*1000)}
-	_, err := Splice("9001", hist3(), nil, nil, days, never)
+	_, err := Splice("9001", hist3(), nil, nil, days, nil, never)
 	if err == nil {
 		t.Fatal("成交股數不同應回傳錯誤")
 	}
@@ -79,7 +80,7 @@ func TestSpliceForwardEvent(t *testing.T) {
 		fwd("2026-03-06", "52", "1", "51", 5000), // 虛構除息：參考價 51，前收 53
 	}
 	noticed := func(code string, d time.Time) bool { return code == "9001" && d.Equal(day("2026-03-06")) }
-	s, err := Splice("9001", hist3(), nil, nil, days, noticed)
+	s, err := Splice("9001", hist3(), nil, nil, days, nil, noticed)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +100,7 @@ func TestSpliceForwardEvent(t *testing.T) {
 func TestSpliceUntrustedAfterGap(t *testing.T) {
 	gap := Day{Date: day("2026-03-05"), Partial: true, Rows: map[string]official.DayRow{"9001": {Code: "9001", Close: dec("53")}}}
 	days := []Day{gap, fwd("2026-03-06", "52", "1", "51", 5000)}
-	s, err := Splice("9001", hist3(), nil, nil, days, never)
+	s, err := Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-05")}, never)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +109,40 @@ func TestSpliceUntrustedAfterGap(t *testing.T) {
 	}
 	if len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-06")) {
 		t.Fatalf("Untrusted：%v", s.Untrusted)
+	}
+	if want := []bool{false, false, false, true, false}; !slices.Equal(s.Partial, want) {
+		t.Fatalf("Partial：%v", s.Partial)
+	}
+}
+
+// 缺日沒有任何 Day：隔天的一般漲跌（參考價 = 缺日收盤）不能當成公司行動。
+func TestSpliceNoDetectAfterMissingDay(t *testing.T) {
+	days := []Day{
+		fwd("2026-03-05", "53", "1", "", 4000),
+		fwd("2026-03-09", "56", "1", "55", 5000), // 03-06 缺日，當天收在 55
+		fwd("2026-03-10", "57", "1", "", 6000),
+	}
+	s, err := Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-06")}, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Events) != 0 {
+		t.Fatalf("缺日後不該偵測事件：%+v", s.Events)
+	}
+	if len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-09")) {
+		t.Fatalf("Untrusted：%v", s.Untrusted)
+	}
+}
+
+// FinMind 最後一天與第一個快照日之間的缺日，同樣不偵測。
+func TestSpliceNoDetectAcrossHistoryGap(t *testing.T) {
+	days := []Day{fwd("2026-03-06", "56", "1", "55", 5000)}
+	s, err := Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-05")}, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Events) != 0 || len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-06")) {
+		t.Fatalf("Events %+v，Untrusted %v", s.Events, s.Untrusted)
 	}
 }
 
