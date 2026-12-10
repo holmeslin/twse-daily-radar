@@ -2,7 +2,6 @@ package daily
 
 import (
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -68,9 +67,9 @@ func TestSpliceOverlapMismatch(t *testing.T) {
 	if err == nil {
 		t.Fatal("成交股數不同應回傳錯誤")
 	}
-	msg := err.Error()
-	if !strings.Contains(msg, "9001") || !strings.Contains(msg, "Volume") || strings.Contains(msg, "3000") {
-		t.Fatalf("錯誤訊息：%s", msg)
+	// 完整比對訊息，確定不含任何成交股數。
+	if want := "9001 2026-03-04: 歷史與每日快照的 Volume 不同"; err.Error() != want {
+		t.Fatalf("錯誤訊息：%s", err)
 	}
 }
 
@@ -107,7 +106,7 @@ func TestSpliceUntrustedAfterGap(t *testing.T) {
 	if len(s.Events) != 1 || s.Events[0].Kind != KindImplied {
 		t.Fatalf("事件：%+v", s.Events)
 	}
-	if len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-06")) {
+	if !slices.Equal(s.Untrusted, []time.Time{day("2026-03-05"), day("2026-03-06")}) {
 		t.Fatalf("Untrusted：%v", s.Untrusted)
 	}
 	if want := []bool{false, false, false, true, false}; !slices.Equal(s.Partial, want) {
@@ -156,5 +155,20 @@ func TestParseFinMindShort(t *testing.T) {
 	}
 	if len(m) != 2 || m[day("2026-03-02")] != 12 || m[day("2026-03-03")] != 15 {
 		t.Fatalf("got %v", m)
+	}
+}
+
+// 缺日之後先遇到沒有成交的日子：旗標不能被它清掉，下一個有成交的日子仍不偵測。
+func TestSpliceNoTradeAfterGapKeepsFlag(t *testing.T) {
+	days := []Day{
+		fwd("2026-03-06", "0", "0", "", 0), // 03-05 缺日，03-06 沒有成交
+		fwd("2026-03-09", "56", "1", "55", 5000),
+	}
+	s, err := Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-05")}, never)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-09")}) {
+		t.Fatalf("Events %+v，Untrusted %v", s.Events, s.Untrusted)
 	}
 }

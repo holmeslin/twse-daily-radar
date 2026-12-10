@@ -23,7 +23,7 @@ type Series struct {
 	ShortOK               []bool // 該日融券餘額有值
 	Partial               []bool // 該日是 Partial 補回的缺日
 	Events                []Event
-	Untrusted             []time.Time // 公司行動前一日收盤缺漏、還原價不可信的日子
+	Untrusted             []time.Time // 還原價不可信的日子：Partial 補回的日子，以及公司行動前一日收盤缺漏的日子
 }
 
 func (s *Series) add(d time.Time, close, high decimal.Decimal, vol, val, short int64, shortOK, partial bool) {
@@ -45,7 +45,8 @@ func (s *Series) add(d time.Time, close, high decimal.Decimal, vol, val, short i
 // gaps 是缺日（Collect 的 gaps），必須另外包含 FinMind 最後一天與第一個快照日之間的交易日。
 // 缺日沒有收盤可比，參考價與前收的差距跨了一個以上的交易時段，不能當成公司行動：
 //   - 缺日（或沒有這一檔的 Partial）之後第一個有成交的日子不偵測，直接列入 Untrusted。
-//   - 缺日只有 Partial 補回的收盤時，之後第一個有成交的日子照常偵測，偵測到公司行動才列入 Untrusted。
+//   - 缺日只有 Partial 補回的收盤時，Partial 那天本身列入 Untrusted（當天的公司行動看不到）；
+//     之後第一個有成交的日子照常偵測，偵測到公司行動才列入 Untrusted。
 func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShort map[time.Time]int64, days []Day, gaps []time.Time, noticed func(code string, d time.Time) bool) (Series, error) {
 	s := Series{Code: code}
 	idx := make(map[time.Time]int, len(hist))
@@ -72,8 +73,8 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 		}
 		return i < len(gaps) && gaps[i].Before(to)
 	}
-	// missed：上一個有成交的日子之後有沒有收盤的缺日；partial：之後有 Partial 補回的缺日。
-	// 兩者都留到這一檔下一個有成交的日子才用掉，中間暫停交易的日子不清除。
+	// missed：上一個有成交的日子之後有沒有收盤的缺日，留到這一檔下一個收盤為正的日子才用掉；
+	// partial：之後有 Partial 補回的缺日，留到下一個偵測過的日子。中間暫停交易的日子都不清除。
 	missed, partial := false, false
 	prevDate := last
 	for _, d := range days {
@@ -87,6 +88,7 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 					return Series{}, fmt.Errorf("%s %s: 歷史與每日快照的 Volume 不同", code, d.Date.Format(time.DateOnly))
 				}
 			}
+			// FinMind 沒有而快照有的歷史日刻意捨棄：歷史段以 FinMind 為準。
 			continue
 		}
 		if gapIn(prevDate, d.Date) {
@@ -102,7 +104,10 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 		short, shortOK := d.Short[code]
 		switch {
 		case d.Partial:
-			partial = true // Partial 沒有漲跌與參考價，不偵測
+			partial = true // Partial 沒有漲跌與參考價，不偵測；當天的公司行動看不到，列入 Untrusted
+			s.Untrusted = append(s.Untrusted, d.Date)
+		case missed && !r.Close.IsPositive():
+			// 沒有成交，不偵測，旗標留給下一個有成交的日子
 		case missed:
 			s.Untrusted = append(s.Untrusted, d.Date)
 			missed, partial = false, false
@@ -118,6 +123,7 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 					s.Untrusted = append(s.Untrusted, d.Date)
 				}
 			}
+			// 沒有成交的日子也可以清除：prev 仍是 Partial 的收盤，這一天的參考價已經和它比過。
 			partial = false
 		}
 		s.add(d.Date, r.Close, r.High, r.Volume, r.Value, short, shortOK, d.Partial)
@@ -148,7 +154,7 @@ func ParseFinMindShort(body []byte) (map[time.Time]int64, error) {
 	for _, x := range r.Data {
 		d, err := time.Parse(time.DateOnly, x.Date)
 		if err != nil {
-			return nil, fmt.Errorf("date: %w", err)
+			return nil, fmt.Errorf("date: 不是 YYYY-MM-DD")
 		}
 		out[d] = x.Today
 	}
