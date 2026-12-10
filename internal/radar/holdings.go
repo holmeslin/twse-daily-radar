@@ -1,0 +1,206 @@
+package radar
+
+import (
+	"cmp"
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/holmeslin/twse-daily-radar/internal/daily"
+	"github.com/shopspring/decimal"
+)
+
+// Holding 是持股檔的一列。Rule 是 C1、C3 或「其他」。
+type Holding struct {
+	Code     string
+	Shares   int64
+	FirstBuy time.Time
+	AvgCost  decimal.Decimal
+	Rule     string
+}
+
+var holdingsHeader = []string{"code", "shares", "first_buy_date", "avg_cost", "rule"}
+
+// ParseHoldings 讀 holdings.csv。任何一列有錯就整份拒絕；錯誤訊息只寫列號與欄位名稱，不寫欄位值。
+func ParseHoldings(r io.Reader) ([]Holding, error) {
+	cr := csv.NewReader(r)
+	cr.FieldsPerRecord = -1
+	var out []Holding
+	seen := map[string]int{}
+	for n := 1; ; n++ {
+		rec, err := cr.Read()
+		if err == io.EOF {
+			return out, nil
+		}
+		if err != nil {
+			var pe *csv.ParseError
+			if errors.As(err, &pe) {
+				n = pe.StartLine
+			}
+			return nil, fmt.Errorf("holdings.csv 第 %d 列：CSV 格式錯誤", n)
+		}
+		for i := range rec {
+			rec[i] = strings.TrimSpace(rec[i])
+		}
+		if n == 1 {
+			rec[0] = strings.TrimPrefix(rec[0], "\ufeff") // Excel 存檔會加 BOM
+			if !slices.Equal(rec, holdingsHeader) {
+				return nil, fmt.Errorf("holdings.csv 第 1 列：表頭應為 %s", strings.Join(holdingsHeader, ","))
+			}
+			continue
+		}
+		if len(rec) != len(holdingsHeader) {
+			return nil, fmt.Errorf("holdings.csv 第 %d 列：欄位數應為 %d", n, len(holdingsHeader))
+		}
+		bad := func(field string) error {
+			return fmt.Errorf("holdings.csv 第 %d 列：欄位 %s 格式錯誤", n, field)
+		}
+		h := Holding{Code: rec[0], Rule: rec[4]}
+		if h.Code == "" {
+			return nil, bad("code")
+		}
+		if first, ok := seen[h.Code]; ok {
+			return nil, fmt.Errorf("holdings.csv 第 %d 列：欄位 code 與第 %d 列重複", n, first)
+		}
+		seen[h.Code] = n
+		if h.Shares, err = strconv.ParseInt(rec[1], 10, 64); err != nil || h.Shares <= 0 {
+			return nil, bad("shares")
+		}
+		if h.FirstBuy, err = time.Parse(time.DateOnly, rec[2]); err != nil {
+			return nil, bad("first_buy_date")
+		}
+		if h.AvgCost, err = decimal.NewFromString(rec[3]); err != nil || !h.AvgCost.IsPositive() {
+			return nil, bad("avg_cost")
+		}
+		if h.Rule != "C1" && h.Rule != "C3" && h.Rule != "其他" {
+			return nil, bad("rule")
+		}
+		out = append(out, h)
+	}
+}
+
+// State 是持股的建議狀態。
+type State int
+
+const (
+	Unknown State = iota
+	Sell
+	Add
+	Hold
+)
+
+func (s State) String() string {
+	return [...]string{"無法判斷", "建議賣出", "建議加買", "續抱"}[s]
+}
+
+// HoldingRow 是一檔持股的判斷結果。Days 是 FirstBuy 到預期使用日的交易日數（FirstBuy 當天算 0）。
+// 損益用最新未還原收盤；算不出來時 PnLOK 為 false。
+type HoldingRow struct {
+	Holding
+	Name           string
+	State          State
+	Reasons, Notes []string
+	Days           int
+	PnL, PnLPct    decimal.Decimal
+	PnLOK          bool
+}
+
+// MaxHoldDays 是 C1、C3 的最長持有交易日數。
+const MaxHoldDays = 40
+
+// addCap 是加買一張後單檔市值的上限。
+var addCap = decimal.NewFromInt(1_000_000)
+
+// Classify 依序判斷每檔持股：資料面的無法判斷、建議賣出、規則尚未實作的無法判斷、
+// 出場來源不新鮮的無法判斷、建議加買、續抱。staleSources 是有警示的出場檢查來源名稱。
+// 結果依狀態（賣出、加買、續抱、無法判斷）再依代號排序。
+func Classify(hs []Holding, m daily.Market, use time.Time, fresh bool, staleSources []string, exits []Exit, entries []string) []HoldingRow {
+	exitBy := map[string]Exit{}
+	for _, e := range exits {
+		exitBy[e.Code] = e
+	}
+	out := make([]HoldingRow, 0, len(hs))
+	for _, h := range hs {
+		r := HoldingRow{Holding: h, Name: m.Names[h.Code], Days: len(m.Holidays.Between(h.FirstBuy, use)) - 1}
+		s, ok := m.Series[h.Code]
+		n := len(s.Dates)
+		if ok && n > 0 && s.Close[n-1].IsPositive() {
+			c := s.Close[n-1]
+			r.PnL = c.Sub(h.AvgCost).Mul(decimal.NewFromInt(h.Shares))
+			r.PnLPct = c.Div(h.AvgCost).Sub(decimal.NewFromInt(1))
+			r.PnLOK = true
+		}
+		r.Notes = notes(s, h.FirstBuy, use)
+		r.State, r.Reasons = classify(h, s, r.Days, ok && Common(h.Code), m.LastDay, fresh, staleSources, exitBy[h.Code], slices.Contains(entries, h.Code))
+		out = append(out, r)
+	}
+	rank := [...]int{Unknown: 3, Sell: 0, Add: 1, Hold: 2}
+	slices.SortFunc(out, func(a, b HoldingRow) int {
+		return cmp.Or(cmp.Compare(rank[a.State], rank[b.State]), cmp.Compare(a.Code, b.Code))
+	})
+	return out
+}
+
+func classify(h Holding, s daily.Series, days int, covered bool, lastDay time.Time, fresh bool, staleSources []string, e Exit, entry bool) (State, []string) {
+	var unknown []string
+	n := len(s.Dates)
+	switch {
+	case !covered:
+		unknown = append(unknown, "不在涵蓋範圍")
+	case n == 0 || !s.Dates[n-1].Equal(lastDay) || s.Partial[n-1]:
+		unknown = append(unknown, "最新一天缺資料")
+	case slices.ContainsFunc(s.Untrusted, lastDay.Equal):
+		unknown = append(unknown, "還原價不可信")
+	}
+	if !fresh {
+		unknown = append(unknown, "資料過期")
+	}
+	if len(unknown) > 0 {
+		return Unknown, unknown
+	}
+
+	var sell []string
+	for _, k := range e.Kinds {
+		sell = append(sell, k.String())
+	}
+	if (h.Rule == "C1" || h.Rule == "C3") && days >= MaxHoldDays {
+		sell = append(sell, fmt.Sprintf("持有達 %d 個交易日 · 未驗證", MaxHoldDays))
+	}
+	if len(sell) > 0 {
+		return Sell, sell
+	}
+	// 第三、四段實作 C1、C3 後移除。
+	if h.Rule == "C1" || h.Rule == "C3" {
+		return Unknown, []string{h.Rule + " 尚未實作"}
+	}
+	if len(staleSources) > 0 {
+		return Unknown, []string{"來源 " + strings.Join(staleSources, "、") + " 不新鮮，出場檢查不完整"}
+	}
+	if entry && decimal.NewFromInt(h.Shares+1000).Mul(s.Close[n-1]).LessThanOrEqual(addCap) {
+		return Add, nil
+	}
+	return Hold, nil
+}
+
+// notes 回傳不影響狀態的註記：FirstBuy 之後有公司行動、預期使用日除權息。
+func notes(s daily.Series, firstBuy, use time.Time) []string {
+	var out []string
+	n := len(s.Dates)
+	if n > 0 && len(s.AdjClose) == n {
+		i, _ := slices.BinarySearchFunc(s.Dates, firstBuy, time.Time.Compare)
+		// 還原比例 AdjClose/Close 改變代表中間有公司行動；交叉相乘避免除法。
+		if i < n-1 && s.Close[i].IsPositive() && s.Close[n-1].IsPositive() &&
+			!s.AdjClose[i].Mul(s.Close[n-1]).Equal(s.AdjClose[n-1].Mul(s.Close[i])) {
+			out = append(out, "股數可能需要更新")
+		}
+	}
+	if slices.ContainsFunc(s.Events, func(e daily.Event) bool { return e.ExDate.Equal(use) }) {
+		out = append(out, "今天除權息")
+	}
+	return out
+}
