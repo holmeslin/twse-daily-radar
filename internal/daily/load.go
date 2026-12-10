@@ -34,14 +34,16 @@ const (
 // 呼叫端要自己確認兩件事：Holidays.HasYear 涵蓋當年，否則交易日只扣週末；
 // Halts、Disposals、Altered 只是各來源的最新一版，新不新要看 Status[來源].LastSuccess。
 type Market struct {
-	Series    map[string]Series // 在 LastDay 仍上市的股票
-	Gaps      []time.Time       // 第一個快照日前 FinMind 涵蓋的最後一天之後、到 LastDay 之間沒有日成交快照的交易日
-	LastDay   time.Time         // 最後一個有日成交的交易日
-	Status    map[string]rawstore.SourceStatus
-	Halts     []official.Halt // 以下三項取各來源的最新一版
-	Disposals []official.Disposal
-	Altered   []string
-	Holidays  calendar.Holidays
+	Series  map[string]Series // 在 LastDay 仍上市的股票
+	Gaps    []time.Time       // 第一個快照日前 FinMind 涵蓋的最後一天之後、到 LastDay 之間沒有日成交快照的交易日
+	LastDay time.Time         // 最後一個有日成交的交易日
+	// FirstSnapshot 是第一個有日成交快照的交易日（Partial 補回的不算）。
+	FirstSnapshot time.Time
+	Status        map[string]rawstore.SourceStatus
+	Halts         []official.Halt // 以下三項取各來源的最新一版
+	Disposals     []official.Disposal
+	Altered       []string
+	Holidays      calendar.Holidays
 	// Names 是 LastDay 那份日成交的代號對名稱。
 	Names map[string]string
 	// LastLimits 是 LastDay 當天的漲跌停表；那天沒有表（或解析失敗被略過）時為 nil。
@@ -57,7 +59,7 @@ type Market struct {
 //
 // 每一檔的序列由 FinMind 歷史（取到該檔最後一天）接上每日快照。交給 Splice 的缺日逐檔計算：
 // 該檔 FinMind 最後一天之後、沒有日成交快照的交易日。FinMind 各檔擷取時間不同，
-// 也可能是長期停牌，兩者分不出來，一律當缺日，缺日後第一個有成交的日子列為不可信。
+// 也可能是長期停牌，兩者分不出來，一律當缺日；缺日後第一個有成交的日子，只有除權息預告表在缺日期間有該檔時才列為不可信。
 // FinMind 股利政策裡除權息日晚於該檔最後一天的公司行動捨棄，前向段改由偵測處理，避免調整兩次。
 func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath string) (Market, error) {
 	var m Market
@@ -119,6 +121,7 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 	if len(days) == 0 {
 		return m, fmt.Errorf("%s：沒有日成交快照", officialManifest)
 	}
+	m.FirstSnapshot = days[0].Date
 	from := days[0].Date
 	if i, _ := slices.BinarySearchFunc(cal, from, time.Time.Compare); i > 0 {
 		from = h.Next(cal[i-1])

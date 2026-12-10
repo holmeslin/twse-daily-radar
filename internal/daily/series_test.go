@@ -32,6 +32,11 @@ func fwd(date, close, change, ref string, vol int64) Day {
 
 func never(string, time.Time) bool { return false }
 
+// on 回報預告表只有 dates 這幾天有事件。
+func on(dates ...string) func(string, time.Time) bool {
+	return func(_ string, d time.Time) bool { return slices.Contains(dates, d.Format(time.DateOnly)) }
+}
+
 func TestSpliceJoins(t *testing.T) {
 	short := map[time.Time]int64{day("2026-03-02"): 5}
 	days := []Day{
@@ -120,11 +125,17 @@ func TestSpliceUntrustedAfterGap(t *testing.T) {
 	if len(s.Events) != 1 || s.Events[0].Kind != KindImplied {
 		t.Fatalf("事件：%+v", s.Events)
 	}
-	if !slices.Equal(s.Untrusted, []time.Time{day("2026-03-05"), day("2026-03-06")}) {
+	// 預告表沒有 Partial 那天：不列入 Untrusted。
+	if len(s.Untrusted) != 0 {
 		t.Fatalf("Untrusted：%v", s.Untrusted)
 	}
 	if want := []bool{false, false, false, true, false}; !slices.Equal(s.Partial, want) {
 		t.Fatalf("Partial：%v", s.Partial)
+	}
+	// 預告表有 Partial 那天：Partial 那天本身列入。
+	s, err = Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-05")}, on("2026-03-05"))
+	if err != nil || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-05")}) {
+		t.Fatalf("Untrusted：%v，err %v", s.Untrusted, err)
 	}
 }
 
@@ -135,15 +146,28 @@ func TestSpliceNoDetectAfterMissingDay(t *testing.T) {
 		fwd("2026-03-09", "56", "1", "55", 5000), // 03-06 缺日，當天收在 55
 		fwd("2026-03-10", "57", "1", "", 6000),
 	}
-	s, err := Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-06")}, never)
+	gaps := []time.Time{day("2026-03-06")}
+	s, err := Splice("9001", hist3(), nil, nil, days, gaps, never)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(s.Events) != 0 {
 		t.Fatalf("缺日後不該偵測事件：%+v", s.Events)
 	}
-	if len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-09")) {
-		t.Fatalf("Untrusted：%v", s.Untrusted)
+	if len(s.Untrusted) != 0 {
+		t.Fatalf("預告表沒有缺日那天，不該列入 Untrusted：%v", s.Untrusted)
+	}
+	// 預告表的事件落在缺日或缺日後第一個有成交的日子：那個有成交的日子列入。
+	for _, d := range []string{"2026-03-06", "2026-03-09"} {
+		s, err = Splice("9001", hist3(), nil, nil, days, gaps, on(d))
+		if err != nil || len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-09")}) {
+			t.Fatalf("預告 %s：Events %+v，Untrusted %v，err %v", d, s.Events, s.Untrusted, err)
+		}
+	}
+	// 預告表的事件在序列上一筆（03-05）當天或之前：不算。
+	s, err = Splice("9001", hist3(), nil, nil, days, gaps, on("2026-03-05"))
+	if err != nil || len(s.Untrusted) != 0 {
+		t.Fatalf("Untrusted %v，err %v", s.Untrusted, err)
 	}
 }
 
@@ -154,8 +178,26 @@ func TestSpliceNoDetectAcrossHistoryGap(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Events) != 0 || len(s.Untrusted) != 1 || !s.Untrusted[0].Equal(day("2026-03-06")) {
+	if len(s.Events) != 0 || len(s.Untrusted) != 0 {
 		t.Fatalf("Events %+v，Untrusted %v", s.Events, s.Untrusted)
+	}
+	s, err = Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-05")}, on("2026-03-05"))
+	if err != nil || len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-06")}) {
+		t.Fatalf("Events %+v，Untrusted %v，err %v", s.Events, s.Untrusted, err)
+	}
+}
+
+// 沒有 FinMind 歷史、第一個快照日之前就有缺日：預告表的範圍從最早的缺日算起。
+func TestSpliceNoticedWithoutHistory(t *testing.T) {
+	days := []Day{fwd("2026-03-06", "56", "1", "55", 5000)}
+	gaps := []time.Time{day("2026-03-05")}
+	s, err := Splice("9001", nil, nil, nil, days, gaps, on("2026-03-05"))
+	if err != nil || len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-06")}) {
+		t.Fatalf("Events %+v，Untrusted %v，err %v", s.Events, s.Untrusted, err)
+	}
+	s, err = Splice("9001", nil, nil, nil, days, gaps, never)
+	if err != nil || len(s.Untrusted) != 0 {
+		t.Fatalf("Untrusted %v，err %v", s.Untrusted, err)
 	}
 }
 
@@ -178,12 +220,18 @@ func TestSpliceNoTradeAfterGapKeepsFlag(t *testing.T) {
 		fwd("2026-03-06", "0", "0", "", 0), // 03-05 缺日，03-06 沒有成交
 		fwd("2026-03-09", "56", "1", "55", 5000),
 	}
-	s, err := Splice("9001", hist3(), nil, nil, days, []time.Time{day("2026-03-05")}, never)
+	gaps := []time.Time{day("2026-03-05")}
+	s, err := Splice("9001", hist3(), nil, nil, days, gaps, never)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-09")}) {
+	if len(s.Events) != 0 || len(s.Untrusted) != 0 {
 		t.Fatalf("Events %+v，Untrusted %v", s.Events, s.Untrusted)
+	}
+	// 預告表的範圍從缺日前序列的最後一筆算起，不從中間沒有成交的 03-06 算起。
+	s, err = Splice("9001", hist3(), nil, nil, days, gaps, on("2026-03-05"))
+	if err != nil || len(s.Events) != 0 || !slices.Equal(s.Untrusted, []time.Time{day("2026-03-09")}) {
+		t.Fatalf("Events %+v，Untrusted %v，err %v", s.Events, s.Untrusted, err)
 	}
 }
 
