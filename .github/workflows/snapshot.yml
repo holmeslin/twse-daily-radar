@@ -61,6 +61,13 @@ jobs:
             go run ./cmd/snapshot -raw raw/openapi -manifest pub/data/manifest.jsonl
           fi
 
+      # 對帳結果由原始資料推導而來，跟原始資料一起只放私有庫。
+      - name: Reconcile ex-rights going forward
+        id: forward
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        run: go run ./cmd/forward -official raw/openapi -official-manifest pub/data/manifest.jsonl -out raw/derived
+
       # Commit whatever succeeded even if some sources failed. Raw bodies go
       # to the private repo only; the public repo gets the hash manifest.
       - name: Commit raw bodies (private)
@@ -85,6 +92,6 @@ jobs:
           git commit -q -m "data: snapshot manifest $(date -u +%FT%TZ)"
           git pull -q --rebase && git push -q
 
-      - name: Fail the run if any source failed
-        if: steps.fetch.outcome == 'failure'
+      - name: Fail the run if any source or the reconciliation failed
+        if: steps.fetch.outcome == 'failure' || steps.forward.outcome == 'failure'
         run: exit 1
