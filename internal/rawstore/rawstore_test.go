@@ -147,9 +147,16 @@ func TestVersionsFiltersAndSorts(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	f, _ := os.OpenFile(manifest, os.O_APPEND|os.O_WRONLY, 0o644)
-	f.WriteString("\n")
-	f.Close()
+	f, err := os.OpenFile(manifest, os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.WriteString("\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
 
 	vs, err := Versions(manifest, "src_a")
 	if err != nil {

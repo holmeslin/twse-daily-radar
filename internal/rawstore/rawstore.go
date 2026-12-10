@@ -105,11 +105,10 @@ func Record(manifest string, e Entry) error {
 	return f.Close()
 }
 
-// SameRun is how far apart two sources' fetches can be and still belong to one
-// snapshot run.
+// SameRun 是同一次快照執行中，各來源擷取時間最多相隔多久。
 const SameRun = 10 * time.Minute
 
-// entries parses every manifest line in file order.
+// entries 依檔案順序解析清單的每一行。
 func entries(manifest string) ([]Entry, error) {
 	b, err := os.ReadFile(manifest)
 	if err != nil {
@@ -146,8 +145,8 @@ func Seen(manifest string) (map[string]string, error) {
 	return seen, nil
 }
 
-// Versions returns every manifest line of source, oldest FirstSeen first. A
-// missing manifest is an error: callers read history, not first-run state.
+// Versions 回傳該來源的所有清單行，依 FirstSeen 由舊到新。清單不存在視為錯誤：
+// 呼叫端讀的是歷史，不是首次執行的空狀態。
 func Versions(manifest, source string) ([]Entry, error) {
 	es, err := entries(manifest)
 	if err != nil {
@@ -158,8 +157,8 @@ func Versions(manifest, source string) ([]Entry, error) {
 	return vs, nil
 }
 
-// AsOf returns the last version in vs (sorted by Versions) first seen no later
-// than t, and false when t is before the first one.
+// AsOf 回傳 vs（須為 Versions 排序後的結果）中 FirstSeen 不晚於 t 的最後一版；
+// t 早於第一版時回傳 false。
 func AsOf(vs []Entry, t time.Time) (Entry, bool) {
 	for i := len(vs) - 1; i >= 0; i-- {
 		if !vs[i].FirstSeen.After(t) {
