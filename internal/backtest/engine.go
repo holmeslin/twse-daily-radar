@@ -310,6 +310,25 @@ type order struct {
 // Run executes rule r over market m. It stops with an error if the rule
 // errs or looked ahead.
 func Run(m *Market, r Rule, c Config) (Result, error) {
+	return run(m, r, c, 0, len(m.days)-1)
+}
+
+// RunWindow 只在 w 的交易日內進出場與計算淨值，規則仍看得到 w 之前的歷史（暖機用）。
+// Equity 從 w 的第一天開始。
+// shortcut: 窗末還在手上的部位不賣，留在 Open、以最後成交價計價；滾動驗證若要窗與窗接續持股再另做。
+func RunWindow(m *Market, r Rule, c Config, w Window) (Result, error) {
+	lo, _ := slices.BinarySearchFunc(m.days, w.From, time.Time.Compare)
+	hi, found := slices.BinarySearchFunc(m.days, w.To, time.Time.Compare)
+	if !found {
+		hi--
+	}
+	if lo > hi {
+		return Result{}, fmt.Errorf("window %s–%s holds no trading day", w.From.Format(time.DateOnly), w.To.Format(time.DateOnly))
+	}
+	return run(m, r, c, lo, hi)
+}
+
+func run(m *Market, r Rule, c Config, lo, hi int) (Result, error) {
 	var res Result
 	cash := c.Capital
 	held := map[string]*Position{}
@@ -330,7 +349,8 @@ func Run(m *Market, r Rule, c Config) (Result, error) {
 		delete(held, p.Code)
 	}
 
-	for t, date := range m.days {
+	for t := lo; t <= hi; t++ {
+		date := m.days[t]
 		// Open: corporate actions, delistings, sells, then buys.
 		for _, a := range m.actions[t] {
 			p := held[a.Code]
