@@ -62,7 +62,7 @@ func span(from, to int) []int {
 
 func TestNearAt(t *testing.T) {
 	top := func(n int) daily.Series { return bars(n, flat("90", map[int]string{n - 1: "100"})) }
-	partial := top(252)
+	partial := bars(252, flat("90", map[int]string{0: "100"})) // 高點在窗的第一根：Partial 日重複計數會把它擠出窗
 	partial.Partial[100] = true
 	partial.Gaps = []time.Time{partial.Dates[100]}
 	untrustedIn := top(252)
@@ -91,7 +91,7 @@ func TestNearAt(t *testing.T) {
 		{"歷史不足", top(251), "", "歷史不足"},
 		{"缺 13 天", drop(top(252), span(10, 23)...), "", "52 週窗缺日過多"},
 		{"缺 12 天", drop(top(252), span(10, 22)...), "1", ""},
-		{"Partial 日只算一次", partial, "1", ""},
+		{"Partial 日只算一次", partial, "0.9", ""},
 		{"不可信日在窗內", untrustedIn, "", "還原價不可信"},
 		{"不可信日在窗外", untrustedOut, "1", ""},
 		{"最高 100、最後 84", bars(252, flat("100", map[int]string{251: "84"})), "0.84", ""},

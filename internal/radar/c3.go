@@ -23,6 +23,7 @@ const (
 // NearAt 回傳第 i 根日 K 的 NEAR（還原收盤 ÷ 52 週窗內還原收盤的最高值），不四捨五入。
 // why 為空表示算得出來；否則是「歷史不足」「52 週窗缺日過多」「還原價不可信」「沒有成交」之一。
 // 窗從第 i 根往前數，日 K 與 Gaps 中不在 Dates 裡的缺日合計達 nearDays 時停（Partial 日只算日 K）。
+// s.Gaps 必須已排序（Splice 保證）。
 func NearAt(s daily.Series, i int) (near decimal.Decimal, why string) {
 	k, _ := slices.BinarySearchFunc(s.Gaps, s.Dates[i], time.Time.Compare)
 	if k < len(s.Gaps) && s.Gaps[k].Equal(s.Dates[i]) {
