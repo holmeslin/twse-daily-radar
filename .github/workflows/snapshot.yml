@@ -69,6 +69,23 @@ jobs:
         continue-on-error: true
         run: go run ./cmd/forward -official raw/openapi -official-manifest pub/data/manifest.jsonl -out raw/derived
 
+      # 頁面、持股與執行紀錄只進私有庫；公開 log 只印成功或失敗，不印任何筆數或錯誤內容。
+      - name: Radar
+        id: radar
+        if: env.DRY_RUN != 'true'
+        continue-on-error: true
+        run: |
+          mkdir -p raw/radar
+          if go run ./cmd/radar -raw raw -official-manifest pub/data/manifest.jsonl \
+               -finmind-manifest data/manifest-finmind.jsonl -holidays raw/holidays.txt \
+               -status raw/status/sources.json -holdings raw/holdings.csv -out raw/radar \
+               > raw/radar/run.log 2>&1; then
+            echo "成功"
+          else
+            echo "失敗"
+            exit 1
+          fi
+
       # Commit whatever succeeded even if some sources failed. Raw bodies go
       # to the private repo only; the public repo gets the hash manifest.
       - name: Commit raw bodies (private)
@@ -94,5 +111,5 @@ jobs:
           git pull -q --rebase && git push -q
 
       - name: Fail the run if any source or the reconciliation failed
-        if: steps.fetch.outcome == 'failure' || steps.forward.outcome == 'failure'
+        if: steps.fetch.outcome == 'failure' || steps.forward.outcome == 'failure' || steps.radar.outcome == 'failure'
         run: exit 1
