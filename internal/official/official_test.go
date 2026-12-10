@@ -17,23 +17,29 @@ func TestExRights(t *testing.T) {
 		{"Date":"1151208","Code":"9001","Name":"甲","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"0.500000"},
 		{"Date":"1151208","Code":"9002","Name":"乙","Exdividend":"權","StockDividendRatio":"0.10000000","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":""},
 		{"Date":"1151208","Code":"9003","Name":"丙","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"1.000000"},
+		{"Date":"1151208","Code":"9005","Name":"戊","Exdividend":"權","StockDividendRatio":"","SubscriptionRatio":"0.20000000","SubscriptionPricePerShare":"10.00","CashDividend":""},
+		{"Date":"1151208","Code":"9006","Name":"己","Exdividend":"權","StockDividendRatio":"0.10000000","SubscriptionRatio":"0.20000000","SubscriptionPricePerShare":"10.00","CashDividend":""},
 		{"Date":"1151209","Code":"9004","Name":"丁","Exdividend":"息","StockDividendRatio":"","SubscriptionRatio":"","SubscriptionPricePerShare":"","CashDividend":"1.000000"}]`)
 	limits := []byte(`[
 		{"Code":"9001","TodayOpeningRefPrice":"49.50","PreviousDayPrice":"50.00","LastTradingDay":"1151207"},
 		{"Code":"9002","TodayOpeningRefPrice":"100.00","PreviousDayPrice":"110.00","LastTradingDay":"1151207"},
 		{"Code":"9003","TodayOpeningRefPrice":"20.00","PreviousDayPrice":"20.00","LastTradingDay":"1151207"},
-		{"Code":"9004","TodayOpeningRefPrice":"30.00","PreviousDayPrice":"30.00","LastTradingDay":"1151207"}]`)
+		{"Code":"9004","TodayOpeningRefPrice":"30.00","PreviousDayPrice":"30.00","LastTradingDay":"1151207"},
+		{"Code":"9005","TodayOpeningRefPrice":"40.00","PreviousDayPrice":"40.00","LastTradingDay":"1151207"},
+		{"Code":"9006","TodayOpeningRefPrice":"40.00","PreviousDayPrice":"44.00","LastTradingDay":"1151207"}]`)
 	got, err := ExRights(notice, limits)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 3 {
-		t.Fatalf("got %+v, want 3 rows for 2026-12-08", got)
+	if len(got) != 5 {
+		t.Fatalf("got %+v, want 5 rows for 2026-12-08", got)
 	}
 	want := []struct {
 		code, own string
 		match     bool
-	}{{"9001", "49.5", true}, {"9002", "100", true}, {"9003", "19", false}}
+	}{{"9001", "49.5", true}, {"9002", "100", true}, {"9003", "19", false},
+		// 現金增資認購不調整參考價：9005 只有認購，9006 只用配股比例。
+		{"9005", "40", true}, {"9006", "40", true}}
 	for i, w := range want {
 		g := got[i]
 		if g.Code != w.code || !g.Own.Equal(n(w.own)) || g.Match != w.match || g.Date.Format("2006-01-02") != "2026-12-08" {

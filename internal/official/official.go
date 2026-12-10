@@ -32,8 +32,9 @@ type ExRight struct {
 // shortcut: holidays are not skipped, so the day after a holiday gap finds no
 // notice rows and is left out; add the TWSE holiday schedule if that matters.
 //
-// Own reference = (previous close − cash + subscription price × subscription
-// ratio) / (1 + stock ratio + subscription ratio).
+// 自算參考價 =（前一日收盤價 − 現金股利）÷（1 + 配股比例）。
+// 現金增資認購不調整參考價：FinMind 2011–2026 年有認購的 714 個除權日，
+// 沒有一筆公告參考價把認購算進去。認購欄位照樣輸出，哪天官方改做法會顯示為不吻合。
 // shortcut: StockDividendRatio is read as new shares per share; confirm the
 // unit on the first stock-dividend row the snapshots capture.
 func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
@@ -95,8 +96,7 @@ func ExRights(notice, limitsTable []byte) ([]ExRight, error) {
 			}
 		}
 		one := decimal.NewFromInt(1)
-		r.Own = r.PrevClose.Sub(r.Cash).Add(r.SubPrice.Mul(r.SubRatio)).
-			DivRound(one.Add(r.StockRatio).Add(r.SubRatio), 4)
+		r.Own = r.PrevClose.Sub(r.Cash).DivRound(one.Add(r.StockRatio), 4)
 		r.Diff = r.Own.Sub(r.Published)
 		r.Match = r.Diff.Abs().LessThan(limits.Tick(r.Published, today))
 		out = append(out, r)
