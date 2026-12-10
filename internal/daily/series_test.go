@@ -61,15 +61,28 @@ func TestSpliceJoins(t *testing.T) {
 	}
 }
 
-func TestSpliceOverlapMismatch(t *testing.T) {
-	days := []Day{fwd("2026-03-04", "52", "1", "", 3000*1000)}
-	_, err := Splice("9001", hist3(), nil, nil, days, nil, never)
-	if err == nil {
-		t.Fatal("成交股數不同應回傳錯誤")
+// 重疊日成交股數不同：不回傳錯誤，記下日子，改用快照的值。
+func TestSpliceOverlapVolumeMismatch(t *testing.T) {
+	days := []Day{fwd("2026-03-04", "52", "1", "", 3500)}
+	s, err := Splice("9001", hist3(), nil, nil, days, nil, never)
+	if err != nil {
+		t.Fatal(err)
 	}
-	// 完整比對訊息，確定不含任何成交股數。
-	if want := "9001 2026-03-04: 歷史與每日快照的 Volume 不同"; err.Error() != want {
-		t.Fatalf("錯誤訊息：%s", err)
+	if s.Volume[2] != 3500 || s.Value[2] != 35000 || !s.ShortOK[2] || s.Short[2] != 7 {
+		t.Fatalf("重疊日應改用快照的值：%v %v %v", s.Volume, s.Value, s.Short)
+	}
+	if !slices.Equal(s.VolumeChecked, []time.Time{day("2026-03-04")}) || !slices.Equal(s.VolumeMismatch, []time.Time{day("2026-03-04")}) {
+		t.Fatalf("checked %v mismatch %v", s.VolumeChecked, s.VolumeMismatch)
+	}
+}
+
+// 重疊日收盤不同仍是錯誤：可能是價格單位或還原方式不同。
+func TestSpliceOverlapCloseMismatch(t *testing.T) {
+	days := []Day{fwd("2026-03-04", "53", "1", "", 3000)}
+	_, err := Splice("9001", hist3(), nil, nil, days, nil, never)
+	// 完整比對訊息，確定不含任何收盤價。
+	if err == nil || err.Error() != "9001 2026-03-04: 歷史與每日快照的 Close 不同" {
+		t.Fatalf("err = %v", err)
 	}
 }
 

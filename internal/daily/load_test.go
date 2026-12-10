@@ -38,11 +38,14 @@ func (f fixture) put(manifest, root, source, url, body string, at time.Time) {
 	}
 }
 
-func (f fixture) hist(code string, dates ...string) {
+func (f fixture) hist(code string, dates ...string) { f.histVol(code, 100, dates...) }
+
+// histVol 同 hist，成交股數為 vol。
+func (f fixture) histVol(code string, vol int, dates ...string) {
 	var rows []string
 	for _, d := range dates {
 		c := closes[code]
-		rows = append(rows, fmt.Sprintf(`{"date":%q,"stock_id":%q,"Trading_Volume":100,"Trading_money":1000,"open":%s,"max":%s,"min":%s,"close":%s,"spread":0}`, d, code, c, c, c, c))
+		rows = append(rows, fmt.Sprintf(`{"date":%q,"stock_id":%q,"Trading_Volume":%d,"Trading_money":1000,"open":%s,"max":%s,"min":%s,"close":%s,"spread":0}`, d, code, vol, c, c, c, c))
 	}
 	ds := finmind.DatasetPrice
 	f.put(f.finmind, f.root, "finmind/"+ds, finmind.URL(ds, code, "", ""), `{"msg":"success","status":200,"data":[`+strings.Join(rows, ",")+`]}`, at("2026-12-16", 20, 0))
@@ -217,5 +220,20 @@ func TestLoadNoticedEvent(t *testing.T) {
 	}
 	if len(m.Series["9002"].Events) != 0 {
 		t.Fatalf("9002 不該有事件：%+v", m.Series["9002"].Events)
+	}
+}
+
+// 重疊日超過 5% 的股票成交股數不同：可能是單位改變，Load 回傳只含日期與比例的錯誤。
+func TestLoadVolumeMismatchThreshold(t *testing.T) {
+	f := newFixture(t)
+	f.hist("9001", "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17")
+	f.histVol("9002", 90, "2026-12-14", "2026-12-15", "2026-12-16", "2026-12-17")
+	f.snapshot("2026-12-17", "2026-12-16")
+	f.snapshot("2026-12-18", "2026-12-17")
+	f.lists(at("2026-12-18", 14, 3))
+
+	_, err := Load(f.root, f.official, f.finmind, f.h, f.status)
+	if err == nil || err.Error() != "2026-12-17：歷史與每日快照成交股數不同的比例 50.0%，超過 5%" {
+		t.Fatalf("err = %v", err)
 	}
 }

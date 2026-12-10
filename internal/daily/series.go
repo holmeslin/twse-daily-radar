@@ -24,6 +24,8 @@ type Series struct {
 	Partial               []bool // 該日是 Partial 補回的缺日
 	Events                []Event
 	Untrusted             []time.Time // 還原價不可信的日子：Partial 補回的日子，以及公司行動前一日收盤缺漏的日子
+	// VolumeChecked 是歷史與快照都有、比過成交股數的日子；VolumeMismatch 是其中成交股數不同的日子。
+	VolumeChecked, VolumeMismatch []time.Time
 }
 
 func (s *Series) add(d time.Time, close, high decimal.Decimal, vol, val, short int64, shortOK, partial bool) {
@@ -38,7 +40,8 @@ func (s *Series) add(d time.Time, close, high decimal.Decimal, vol, val, short i
 }
 
 // Splice 把 FinMind 歷史（取到最後一天）接上之後的每日快照。
-// 兩邊都有的日子，收盤與成交股數必須相同，否則回傳錯誤（Partial 的日子只比收盤）。
+// 兩邊都有的日子，收盤必須相同，否則回傳錯誤；其他欄位以快照為準（Partial 的日子只比收盤）。
+// 成交股數不同不算錯誤，記在 VolumeMismatch，由呼叫端依全市場比例判斷是不是單位改變。
 // 前向段的公司行動由 Detect 偵測：前一日收盤取序列上一筆正的收盤，參考價取漲跌停表，
 // 沒有時用收盤 − 漲跌。
 //
@@ -84,8 +87,16 @@ func Splice(code string, hist []bars.Price, histActs []backtest.Action, histShor
 				if !r.Close.Equal(s.Close[i]) {
 					return Series{}, fmt.Errorf("%s %s: 歷史與每日快照的 Close 不同", code, d.Date.Format(time.DateOnly))
 				}
-				if !d.Partial && r.Volume != s.Volume[i] {
-					return Series{}, fmt.Errorf("%s %s: 歷史與每日快照的 Volume 不同", code, d.Date.Format(time.DateOnly))
+				// 重疊日以快照為準：FinMind 當天擷取的資料可能還不是定版。Partial 只有收盤，不覆寫。
+				if !d.Partial {
+					s.VolumeChecked = append(s.VolumeChecked, d.Date)
+					if r.Volume != s.Volume[i] {
+						s.VolumeMismatch = append(s.VolumeMismatch, d.Date)
+					}
+					s.High[i], s.Volume[i], s.Value[i] = r.High, r.Volume, r.Value
+					if short, ok := d.Short[code]; ok {
+						s.Short[i], s.ShortOK[i] = short, true
+					}
 				}
 			}
 			// FinMind 沒有而快照有的歷史日刻意捨棄：歷史段以 FinMind 為準。

@@ -189,6 +189,23 @@ func Load(rawRoot, officialManifest, finmindManifest, holidaysPath, statusPath s
 		m.Series[code] = s
 	}
 
+	// 重疊日成交股數不同的比例：少數幾檔是 FinMind 當天的資料還沒定版，
+	// 同一天超過 5% 就可能是單位改變，整次載入失敗。錯誤只寫日期與比例。
+	checked, mismatch := map[time.Time]int{}, map[time.Time]int{}
+	for _, s := range m.Series {
+		for _, d := range s.VolumeChecked {
+			checked[d]++
+		}
+		for _, d := range s.VolumeMismatch {
+			mismatch[d]++
+		}
+	}
+	for _, d := range slices.SortedFunc(maps.Keys(mismatch), time.Time.Compare) {
+		if mismatch[d]*100 > checked[d]*5 {
+			return m, fmt.Errorf("%s：歷史與每日快照成交股數不同的比例 %.1f%%，超過 5%%", d.Format(time.DateOnly), float64(mismatch[d])*100/float64(checked[d]))
+		}
+	}
+
 	// 暫停交易、處置、變更交易取最新一版；來源還沒有任何版本時為 nil。
 	latest := func(source string) ([]byte, error) {
 		ss, err := read(source)
