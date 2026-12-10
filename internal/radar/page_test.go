@@ -23,6 +23,9 @@ func samplePage() Page {
 		if i == 2 {
 			e.AvgOK = false
 		}
+		if i == 3 {
+			e.AvgValue = dec("400000")
+		}
 		exits = append(exits, e)
 	}
 	return Page{
@@ -169,6 +172,14 @@ func TestFormat(t *testing.T) {
 	}
 	if got := millions(dec("1234567890"), true); got != "1,235" {
 		t.Errorf("millions = %q", got)
+	}
+	for _, v := range []string{"0", "999999"} {
+		if got := millions(dec(v), true); got != "<1" {
+			t.Errorf("millions(%s) = %q，要「<1」", v, got)
+		}
+	}
+	if got := millions(dec("1000000"), true); got != "1" {
+		t.Errorf("millions(1000000) = %q", got)
 	}
 	if got := millions(dec("1"), false); got != "—" {
 		t.Errorf("millions 算不出來 = %q", got)

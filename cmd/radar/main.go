@@ -51,8 +51,8 @@ func run(args []string, now time.Time, load func(rawRoot, officialManifest, finm
 
 	m, err := load(*raw, *officialManifest, *finmindManifest, *holidays, *status)
 	if err != nil {
-		// 載入錯誤可能帶代號或原始數值，只寫固定訊息。
-		return errors.New("載入資料失敗")
+		// stderr 只進私有的 run.log；載入錯誤不含持股內容，原樣寫出以便診斷。
+		return fmt.Errorf("載入資料失敗：%w", err)
 	}
 	use := radar.UseDay(now, m.Holidays)
 	fresh, warns := radar.Check(m, use)

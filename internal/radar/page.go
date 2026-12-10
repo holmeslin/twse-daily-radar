@@ -92,10 +92,13 @@ func pct(d decimal.Decimal) string {
 	return sign(d) + d.Abs().StringFixed(1) + "%"
 }
 
-// millions 把元換成百萬元整數；算不出來寫「—」。
+// millions 把元換成百萬元整數；算不出來寫「—」，不到 1 百萬寫「<1」，不顯示成 0。
 func millions(d decimal.Decimal, ok bool) string {
 	if !ok {
 		return "—"
+	}
+	if d.LessThan(decimal.New(1, 6)) {
+		return "<1"
 	}
 	return grouped(d.Shift(-6).Round(0).String())
 }
