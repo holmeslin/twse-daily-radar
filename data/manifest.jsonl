@@ -72,3 +72,5 @@
 {"sha256":"a9dd13e98647acb0997f3b3a134a24eab313504a9dacb0656870fb7fb11da898","source":"tpex_3insti","url":"https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading","bytes":825951,"first_seen":"2026-12-11T06:51:12.505573851Z"}
 {"sha256":"bf1459181c2fda910616d5b7630b6034ce0da8e96fb020e9e71c521445ce11b5","source":"tpex_revenue_otc","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O","bytes":502811,"first_seen":"2026-12-11T06:51:34.266146691Z"}
 {"sha256":"8b971e1c0b7cff5da66fca6b12f0c1e96cfcc04d27d72a09e6fc0c0d441de703","source":"tpex_cmode","url":"https://www.tpex.org.tw/openapi/v1/tpex_cmode","bytes":4382,"first_seen":"2026-12-11T06:52:15.257520856Z"}
+{"sha256":"aebb7e855b421e3ad1d4df68f89b1fe8ca6f9d414cb2b236f180adacbb84ba42","source":"tpex_daily_close","url":"https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes","bytes":5330388,"first_seen":"2026-12-11T08:33:45.108662045Z"}
+{"sha256":"a0715daf009881bc6196b61b787a8d950465bbeae64e1d2219812a8981fd11de","source":"tpex_3insti","url":"https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading","bytes":849174,"first_seen":"2026-12-11T08:34:03.838267398Z"}
