@@ -93,3 +93,5 @@
 {"sha256":"afa4320869ddb03c54d66fa8c8c28107fdc088d05d417f6f02468cfe15b50b59","source":"tpex_disposal","url":"https://www.tpex.org.tw/openapi/v1/tpex_disposal_information","bytes":20664,"first_seen":"2026-12-12T06:48:39.767165759Z"}
 {"sha256":"80d498f049ba4e75769f2f902338368db9afe52dd1798578dcd23dd00447c091","source":"tpex_3insti","url":"https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading","bytes":849202,"first_seen":"2026-12-12T06:48:45.525090171Z"}
 {"sha256":"ff6e71112791152b11bf278e4e58da9c828cb0790bc926655045065bd61b2277","source":"tpex_revenue_otc","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O","bytes":502811,"first_seen":"2026-12-12T06:48:55.911704091Z"}
+{"sha256":"0fb5efbfd82303034c77cf0e3313f3a3bc3872988cb2a5bd6e000a22fa6c3b76","source":"tpex_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O","bytes":1083083,"first_seen":"2026-12-12T10:21:00.876189655Z"}
+{"sha256":"807fbb814fd350b1cfd76f5fd84490b89d565eb7b6c29dd7575ac4e928d2b976","source":"tpex_emerging_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R","bytes":458566,"first_seen":"2026-12-12T10:21:07.326540011Z"}
