@@ -129,3 +129,4 @@
 {"sha256":"985f80cd9c40fbd311628a41073fcc06a8f580d6ef33d8b621f5dc75aafe7331","source":"tpex_emerging_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R","bytes":457367,"first_seen":"2026-12-15T11:02:45.707340242Z"}
 {"sha256":"b7e9734af197d4bf2b3f3699dc0de4d8ebb7a785775019f6812b05aa25a2df63","source":"tpex_cmode","url":"https://www.tpex.org.tw/openapi/v1/tpex_cmode","bytes":4382,"first_seen":"2026-12-15T11:02:58.024556495Z"}
 {"sha256":"19cc5b94281c01308a2ad54a89a951baf487b6931796308e4564afacf2d18a9f","source":"tpex_3insti","url":"https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading","bytes":829835,"first_seen":"2026-12-15T12:01:19.243026274Z"}
+{"sha256":"cec331db61b0eef4b832697ef2964779c2dc837237dcfe76668339c38c06bc9d","source":"tpex_margin","url":"https://www.tpex.org.tw/openapi/v1/tpex_mainboard_margin_balance","bytes":557275,"first_seen":"2026-12-15T14:53:08.045956574Z"}
