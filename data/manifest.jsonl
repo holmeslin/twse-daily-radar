@@ -143,3 +143,6 @@
 {"sha256":"06e05cf4bd05d537557b53c444f208252db2c61a40a063e0fc90237b51f73696","source":"tpex_disposal","url":"https://www.tpex.org.tw/openapi/v1/tpex_disposal_information","bytes":20402,"first_seen":"2026-12-16T06:49:40.52612171Z"}
 {"sha256":"6e60f0e5f8764b87e3995bcdc26ef0ef634a8ef00216b51a9643e7b9abc5bdea","source":"tpex_revenue_otc","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap05_O","bytes":502811,"first_seen":"2026-12-16T06:50:23.744696836Z"}
 {"sha256":"4b60e258d7513ef06e7cd3e38e00b771005e16eecc47cbbd8c959dee3bd42e86","source":"tpex_cmode","url":"https://www.tpex.org.tw/openapi/v1/tpex_cmode","bytes":4613,"first_seen":"2026-12-16T06:53:01.368780352Z"}
+{"sha256":"f21b3b7ad207f5cb85ecd276060669db93ea6ccf137d778ad56a339b87acc897","source":"tpex_daily_close","url":"https://www.tpex.org.tw/openapi/v1/tpex_mainboard_daily_close_quotes","bytes":5346964,"first_seen":"2026-12-16T08:05:20.981005697Z"}
+{"sha256":"c934e90e90770bd25fae03a48607e17dc64ed23eb17665d8861d3b9d7d3f9c51","source":"tpex_exright","url":"https://www.tpex.org.tw/openapi/v1/tpex_exright_daily","bytes":22317,"first_seen":"2026-12-16T08:05:29.668738905Z"}
+{"sha256":"4b861f9f2da5d876d578fcba15281e1121bed9f9a517c3a6f1ce2d60fe42799f","source":"tpex_3insti","url":"https://www.tpex.org.tw/openapi/v1/tpex_3insti_daily_trading","bytes":845676,"first_seen":"2026-12-16T08:06:38.389169526Z"}
