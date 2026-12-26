@@ -275,3 +275,5 @@
 {"sha256":"dc3a49154a036ecf5f96b934b5317f00dddab44b7bda02b151dfb946131022aa","source":"tpex_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O","bytes":1086680,"first_seen":"2026-12-25T19:31:42.913228247Z"}
 {"sha256":"a4e9a0e1fe66b406d9758443dbcf06ce6066f438df9c7307b525c606885c6fe0","source":"tpex_emerging_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R","bytes":453776,"first_seen":"2026-12-25T19:31:51.136726061Z"}
 {"sha256":"7e6689601df5a68ed624a78c08f2480c7672a837426da6aa1f7d5dd6e5716caf","source":"twse_companies","url":"https://openapi.twse.com.tw/v1/opendata/t187ap03_L","bytes":1336219,"first_seen":"2026-12-25T21:58:11.749204651Z"}
+{"sha256":"727c83f052504c172fab45358c14451b34966cbc2c5a0dce920da644701f6157","source":"tpex_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O","bytes":1086680,"first_seen":"2026-12-26T18:28:09.362756695Z"}
+{"sha256":"e3a00ff9de7336647a7d638c7aa55414e38ada3e74c0cd9cc947d117b3a4a32b","source":"tpex_emerging_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R","bytes":453776,"first_seen":"2026-12-26T18:28:14.516598895Z"}
