@@ -280,3 +280,4 @@
 {"sha256":"47b02e9fb11d4c92cb12c1c7a6b9100352853ea0e503465e0888ad62a4dffd9d","source":"twse_companies","url":"https://openapi.twse.com.tw/v1/opendata/t187ap03_L","bytes":1336219,"first_seen":"2026-12-26T23:04:11.813239749Z"}
 {"sha256":"5d8c44fbdba7b6b4ba0486f57272b43d7b6de0537ccb45d8232089f07400ac34","source":"tpex_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O","bytes":1086680,"first_seen":"2026-12-27T18:38:37.702874334Z"}
 {"sha256":"42c73a2c5cd622a5f670cb90c09c3907c6abffdff4ba102c608aa7eff1f7f7e2","source":"tpex_emerging_companies","url":"https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_R","bytes":453776,"first_seen":"2026-12-27T18:38:42.067082275Z"}
+{"sha256":"91c9c6822d560f90f439c7f1835caf0bf5449fca6b92f4cf863f206fcbb5bc1d","source":"twse_companies","url":"https://openapi.twse.com.tw/v1/opendata/t187ap03_L","bytes":1336219,"first_seen":"2026-12-27T23:18:38.021059623Z"}
